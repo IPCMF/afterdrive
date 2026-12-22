@@ -2,9 +2,9 @@
 
 # Afterdrive
 
-**An Android app that turns an old phone and a cheap OBD adapter into a trip logger for your car. You look at it when you get home.**
+**An Android app that logs your drives, mpg and engine temperature through a cheap OBD adapter. Use a spare phone or your main one, and look at it when you get home.**
 
-Leave the phone in the car. When the engine starts, Afterdrive connects to the adapter, records the drive, and lets the adapter go back to sleep when you park. There is nothing to press.
+When the engine starts, Afterdrive connects to the adapter, records the drive, and lets the adapter go back to sleep when you park. There is nothing to press.
 
 No account, no adverts, no analytics. Your trips stay on your phone.
 
@@ -13,6 +13,19 @@ No account, no adverts, no analytics. Your trips stay on your phone.
 ![The web view with example data: driving score, fuel cost, miles to empty and a list of trips](docs/web-app.jpg)
 
 *The optional web view, with invented trips.*
+
+## Why I built it
+
+I took my Garmin out of the car, and with it went my view of the engine: mpg and temperatures. I wanted that back, and I had a spare phone doing nothing. Now it lives in the car, and I check it after a drive.
+
+## Spare phone or main phone
+
+Either works, as long as it's Android.
+
+- **A spare phone** can stay in the car on a charger. It doesn't need a SIM.
+- **Your main phone** can do the same job from your pocket. Leave Bluetooth on and let the app run in the background. After the one-time setup there's nothing to do each day except look at your trips when you want to.
+
+So far it has only been used on a spare phone left in the car, so reports from main phones are welcome, especially on battery use.
 
 ## What it shows you
 
@@ -34,7 +47,7 @@ No account, no adverts, no analytics. Your trips stay on your phone.
 
 ## Setting up
 
-1. Build the app (below) and install it.
+1. Download the APK from [Releases](https://github.com/IPCMF/afterdrive/releases) on the phone and open it. Android will ask you to allow installs from your browser. You can also build it yourself (below).
 2. Choose what may go online. Both options start switched off.
 3. Pick your car from the presets, or type in the engine size, fuel, tank and gearbox.
 4. Plug in the adapter, switch the ignition on, and choose it in **Settings → Connection**.
