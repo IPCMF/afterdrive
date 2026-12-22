@@ -1,6 +1,5 @@
 package app.afterdrive.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.afterdrive.data.Db
 import app.afterdrive.data.Insights
+import app.afterdrive.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.BoundingBox
@@ -148,7 +147,7 @@ private fun HotspotMap(spots: List<Insights.Hotspot>, focus: Insights.Hotspot?, 
         focus?.let { map.controller.animateTo(GeoPoint(it.lat, it.lon), 16.0, 600L) }
         map.invalidate()
     }
-    androidx.compose.foundation.layout.Box(modifier) { AndroidView({ map }, Modifier.fillMaxSize()); MapCredit() }
+    androidx.compose.foundation.layout.Box(modifier.clipToBounds()) { AndroidView({ map }, Modifier.fillMaxSize()); MapCredit(map) }
 }
 
 // ------------------------------------------------------------------ temperature
@@ -156,44 +155,24 @@ private fun HotspotMap(spots: List<Insights.Hotspot>, focus: Insights.Hotspot?, 
 private fun TempCard(pts: List<Insights.TempPoint>) {
     InfoCard("MPG and outside temperature") {
         if (pts.size < 3) { Text("Needs a few more drives (1 mile or longer).", color = C.dim, fontSize = 13.sp); return@InfoCard }
-        // Mileage-weighted least squares: mpg = a + b * temp
-        val w = pts.map { it.miles }
-        val sw = w.sum()
-        val mx = pts.indices.sumOf { w[it] * pts[it].outsideC } / sw
-        val my = pts.indices.sumOf { w[it] * pts[it].mpg } / sw
-        val sxx = pts.indices.sumOf { w[it] * (pts[it].outsideC - mx) * (pts[it].outsideC - mx) }
-        val sxy = pts.indices.sumOf { w[it] * (pts[it].outsideC - mx) * (pts[it].mpg - my) }
+        val good = Prefs.goodMpg.toDouble()
+        val dots = pts.map { ChartDot(it.outsideC, it.mpg, C.mpg(it.mpg), (2.5f + kotlin.math.sqrt(it.miles).toFloat()).coerceAtMost(7f), it.miles) }
         val spread = pts.maxOf { it.outsideC } - pts.minOf { it.outsideC }
-        val b = if (sxx > 0) sxy / sxx else 0.0
         val enough = pts.size >= 8 && spread >= 4
-        val minT = pts.minOf { it.outsideC } - 1; val maxT = pts.maxOf { it.outsideC } + 1
-        val minM = (pts.minOf { it.mpg } - 3).coerceAtLeast(0.0); val maxM = pts.maxOf { it.mpg } + 3
-        Canvas(Modifier.fillMaxWidth().height(170.dp)) {
-            fun px(t: Double) = ((t - minT) / (maxT - minT) * size.width).toFloat()
-            fun py(m: Double) = (size.height - (m - minM) / (maxM - minM) * size.height).toFloat()
-            for (k in 0..3) {
-                val y = size.height * k / 3f
-                drawLine(C.surface2, Offset(0f, y), Offset(size.width, y), 1f)
-            }
-            pts.forEach { p ->
-                drawCircle(C.mpg(p.mpg), (3.5f + kotlin.math.sqrt(p.miles).toFloat()).coerceAtMost(9f) * density, Offset(px(p.outsideC), py(p.mpg)))
-            }
-            if (enough) drawLine(C.dim, Offset(px(minT), py(my + b * (minT - mx))), Offset(px(maxT), py(my + b * (maxT - mx))),
-                2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+        val trend = if (pts.size >= 5 && spread >= 3) trendOf(dots) else null
+        val xt = axisTicks(pts.minOf { it.outsideC }, pts.maxOf { it.outsideC }, 5)
+        val yt = axisTicks((minOf(pts.minOf { it.mpg }, good) - 2).coerceAtLeast(0.0), maxOf(pts.maxOf { it.mpg }, good) + 2)
+        val meaning = when {
+            trend == null -> "There aren't enough drives at different temperatures for a trend yet."
+            trend.b > 0.05 -> (if (enough) "" else "Early estimate from ${pts.size} drives: ") + "every 5°C colder costs you about %.1f mpg.".format(trend.b * 5)
+            enough -> "Temperature isn't making much difference to your mpg."
+            else -> "No sign yet that cold weather costs you mpg. With only ${pts.size} drives, that can still change."
         }
-        Row(Modifier.fillMaxWidth()) {
-            Text("%.0f–%.0f mpg".format(minM, maxM), color = C.dim, fontSize = 11.sp)
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Text("%.0f°C".format(minT + 1), color = C.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("outside temperature (approx.)", color = C.dim, fontSize = 11.sp)
-            Text("%.0f°C".format(maxT - 1), color = C.dim, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        }
-        Text(when {
-            !enough -> "Each dot is a drive, sized by distance. Once there are drives across a wider range of temperatures, this shows how much the cold costs you."
-            b > 0.05 -> "Every 5°C colder costs you about %.1f mpg. Cold engines and thicker oil take more fuel; it isn't your driving.".format(b * 5)
-            else -> "Temperature isn't making much difference to your mpg so far."
-        }, color = C.dim, fontSize = 12.sp)
+        Text(meaning.replaceFirstChar { it.uppercase() }, color = C.text, fontSize = 13.sp)
+        Text("Average mpg of each drive", color = C.dim, fontSize = 12.sp)
+        AxisChart(dots, yt, { "%.0f".format(it) }, xt.first()..xt.last(), xt.map { it to "%.0f°C".format(it) }, meaning,
+            height = 190.dp, ideal = good, trend = trend, trendIsRough = !enough)
+        ChartKey("One drive (bigger = longer)", ideal = "Good for your car, %.0f mpg".format(good), trend = if (trend == null) null else if (enough) "Trend" else "Rough trend")
     }
 }
 
@@ -201,34 +180,47 @@ private fun TempCard(pts: List<Insights.TempPoint>) {
 @Composable
 private fun TrendCard(rows: List<TrendRow>) {
     InfoCard("Car health over time") {
-        TrendChart("Battery after parking", rows.map { it.t to it.restV }, "%.2f V", good = 12.35..13.2, C.dim)
-        TrendChart("Fuel trim", rows.map { it.t to it.trim }, "%+.1f%%", good = -8.0..8.0, C.dim)
-        TrendChart("Warm-up to 80°C", rows.map { it.t to it.warm }, "%.1f min", good = 0.0..15.0, C.dim)
+        TrendChart("Battery after parking", rows.map { it.t to it.restV }, "%.2f V", "%.1f V", 12.35..13.2, ideal = 12.7, "Normal, 12.35 to 13.2 V",
+            { if (it < 12.0) C.red else if (it < 12.35) C.amber else C.green },
+            { v -> if (v < 12.0) "Low. A healthy battery rests at about 12.7 V." else if (v < 12.35) "A little low. A healthy battery rests at about 12.7 V." else "Normal. A healthy battery rests at about 12.7 V." })
+        Divider()
+        TrendChart("Fuel trim", rows.map { it.t to it.trim }, "%+.1f%%", "%+.0f%%", -8.0..8.0, ideal = 0.0, "Normal, within 8%",
+            { val a = kotlin.math.abs(it); if (a >= 15) C.red else if (a >= 8) C.amber else C.green },
+            { v -> (if (kotlin.math.abs(v) < 8) "Normal. " else "Outside normal. ") + "The engine is ${if (v < 0) "taking away" else "adding"} %.0f%% fuel to keep the mix right. 0%% is ideal.".format(kotlin.math.abs(v)) })
+        Divider()
+        TrendChart("Warm-up to 80°C", rows.map { it.t to it.warm }, "%.1f min", "%.0f min", 0.0..15.0, ideal = null, "Normal, under 15 min",
+            { if (it > 20) C.red else if (it > 15) C.amber else C.green },
+            { v -> if (v <= 15) "Normal. Cold weather and gentle driving make it longer." else "Slower than usual. If it stays this way in mild weather, the thermostat may be stuck open." })
     }
 }
 
 @Composable
-private fun TrendChart(name: String, data: List<Pair<Long, Double?>>, fmt: String, good: ClosedFloatingPointRange<Double>, color: Color) {
-    val pts = data.mapNotNull { (t, v) -> v?.let { t to it } }
+private fun Divider() = androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+
+@Composable
+private fun TrendChart(
+    name: String, data: List<Pair<Long, Double?>>, fmt: String, axisFmt: String, good: ClosedFloatingPointRange<Double>, ideal: Double?,
+    bandName: String, colorOf: (Double) -> Color, meaning: (Double) -> String,
+) {
+    val pts = data.mapNotNull { (t, v) -> v?.let { t to it } }.takeLast(40)
+    val last = pts.lastOrNull()?.second
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = C.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(pts.lastOrNull()?.let { fmt.format(it.second) } ?: "--", color = C.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(name, color = C.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(last?.let { fmt.format(it) } ?: "--", color = last?.let(colorOf) ?: C.dim, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
-    if (pts.size < 2) {
-        Text(if (pts.isEmpty()) "Recorded from your next drives." else "One reading so far.", color = C.dim, fontSize = 12.sp)
-        return
-    }
-    val lo = minOf(pts.minOf { it.second }, good.start); val hi = maxOf(pts.maxOf { it.second }, good.endInclusive)
-    val pad = (hi - lo) * 0.1
-    val density = LocalDensity.current.density
-    Canvas(Modifier.fillMaxWidth().height(56.dp)) {
-        fun py(v: Double) = (size.height - (v - lo + pad) / (hi - lo + 2 * pad) * size.height).toFloat()
-        // shaded "normal" band
-        drawRect(C.green.copy(alpha = 0.08f), Offset(0f, py(good.endInclusive)),
-            androidx.compose.ui.geometry.Size(size.width, py(good.start) - py(good.endInclusive)))
-        val step = size.width / (pts.size - 1).coerceAtLeast(1)
-        for (i in 1 until pts.size)
-            drawLine(color, Offset(step * (i - 1), py(pts[i - 1].second)), Offset(step * i, py(pts[i].second)), 2f * density)
-        pts.forEachIndexed { i, p -> drawCircle(if (p.second in good) color else C.amber, 2.5f * density, Offset(step * i, py(p.second))) }
-    }
+    if (last == null) { Text("Recorded from your next drives.", color = C.dim, fontSize = 12.sp); return }
+    val note = meaning(last) + if (pts.size == 1) " This is the only reading so far." else ""
+    Text(note, color = C.dim, fontSize = 12.sp)
+    val dots = pts.mapIndexed { i, p -> ChartDot(i.toDouble(), p.second, colorOf(p.second)) }
+    val trend = if (pts.size >= 5) trendOf(dots) else null
+    val ticks = axisTicks(minOf(pts.minOf { it.second }, good.start), maxOf(pts.maxOf { it.second }, good.endInclusive), 3)
+    val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.UK)
+    val n = pts.lastIndex
+    val range = if (n == 0) -1.0..1.0 else -0.3..(n + 0.3)
+    // One date per day the marks fall on, thinned so they don't touch.
+    val days = pts.indices.groupBy { day.format(java.util.Date(pts[it].first)) }.map { (d, i) -> i.first().toDouble() to d }
+    val every = (days.size + 3) / 4
+    AxisChart(dots, ticks, { (if (it == 0.0) axisFmt.replace("+", "") else axisFmt).format(it) }, range, days.filterIndexed { i, _ -> i % every == 0 }, "$name. $note",
+        height = 130.dp, band = good, ideal = ideal, trend = trend, trendIsRough = pts.size < 8)
+    ChartKey("One drive", band = bandName, ideal = if (ideal != null) "Ideal" else null, trend = if (trend != null) "Trend" else null)
 }

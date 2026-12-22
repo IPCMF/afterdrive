@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,7 +130,7 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
                         if (selecting) Checkbox(t.id in chosen, { c -> if (c) chosen.add(t.id) else chosen.remove(t.id) },
                             colors = CheckboxDefaults.colors(checkedColor = C.red))
                         Box(Modifier.weight(1f)) {
-                            TripCard(t, estimate = t.startMs >= lastFillT) {
+                            TripCard(t, estimate = !selecting && t.startMs >= lastFillT) {
                                 if (selecting) { if (t.id in chosen) chosen.remove(t.id) else chosen.add(t.id) } else onOpen(t.id)
                             }
                         }
@@ -372,9 +374,9 @@ private fun RouteView(samples: List<Sample>, breaks: Set<Int>, highlight: IntRan
                 val sel = selected
                 val onRight = sel == null || sel < samples.size * 0.62
                 ScrubBox(samples, points, idleRef, sel,
-                    Modifier.align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart).padding(6.dp))
+                    Modifier.align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart).padding(horizontal = 36.dp, vertical = 24.dp))
             }
-            Text("mpg (line, 0–100) · speed (shaded) · C = clutch-in coasting · CFC = coasting, fuel cut",
+            Text("Line: mpg · Shaded: speed · C = clutch-in coasting · CFC = coasting, fuel cut",
                 color = C.dim, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
@@ -483,7 +485,9 @@ private fun Legend() {
 private fun MpgGraph(s: List<Sample>, p: List<TripStats.Point>, breaks: Set<Int>, sel: Int?, highlight: IntRange?, onSel: (Int) -> Unit, modifier: Modifier) {
     if (s.size < 2) { Box(modifier); return }
     val maxSpeed = max(s.maxOf { it.speedKmh }, 30.0)
-    fun idx(x: Float, w: Float) = ((x / w) * (s.size - 1)).toInt().coerceIn(0, s.lastIndex)
+    val gutter = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.toPx() }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    fun idx(x: Float, w: Float) = (((x - gutter) / (w - 2 * gutter)) * (s.size - 1)).toInt().coerceIn(0, s.lastIndex)
     Canvas(
         modifier.inset()
             .pointerInput(s) {
@@ -493,19 +497,37 @@ private fun MpgGraph(s: List<Sample>, p: List<TripStats.Point>, breaks: Set<Int>
                 detectHorizontalDragGestures { change, _ -> onSel(idx(change.position.x, size.width.toFloat())) }
             }
     ) {
-        val w = size.width; val h = size.height
+        // Room for the numbers: mpg on the left, speed on the right, clock times below.
+        val l = gutter; val w = size.width - gutter; val h = size.height - 18.dp.toPx()
         val n = s.size
-        fun x(i: Int) = i.toFloat() / (n - 1) * w
+        fun x(i: Int) = l + i.toFloat() / (n - 1) * (w - l)
+        fun label(t: String, x: Float, y: Float, end: Boolean = false, mid: Boolean = false) {
+            val m = measurer.measure(t, androidx.compose.ui.text.TextStyle(color = C.dim, fontSize = 10.sp), maxLines = 1)
+            drawText(m, topLeft = Offset(x - (if (end) m.size.width.toFloat() else if (mid) m.size.width / 2f else 0f), y - m.size.height / 2f))
+        }
         val area = Path().apply {
-            moveTo(0f, h)
+            moveTo(l, h)
             for (i in 0 until n) lineTo(x(i), h - (s[i].speedKmh / maxSpeed * h * 0.9).toFloat())
             lineTo(w, h); close()
         }
         drawPath(area, C.text.copy(alpha = 0.06f))
         for (g in listOf(25.0, 50.0, 75.0)) {
             val y = h - (g / 100.0 * h).toFloat()
-            drawLine(C.off, Offset(0f, y), Offset(w, y), 1f)
+            drawLine(C.off, Offset(l, y), Offset(w, y), 1f)
+            label("%.0f".format(g), l - 5.dp.toPx(), y, end = true)
         }
+        label("mpg", l - 5.dp.toPx(), 9.dp.toPx(), end = true)
+        label("mph", w + 5.dp.toPx(), 9.dp.toPx())
+        val maxMph = maxSpeed * 0.621371; val mphStep = if (maxMph > 45) 20 else 10
+        for (v in mphStep..maxMph.toInt() step mphStep) {
+            val y = h - (v / maxMph * h * 0.9).toFloat()
+            if (y > 20.dp.toPx()) label("$v", w + 5.dp.toPx(), y)
+        }
+        drawLine(C.off, Offset(l, h), Offset(w, h), 1f)
+        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK); val ty = h + 9.dp.toPx()
+        label(clock.format(java.util.Date(s.first().t)), l, ty)
+        label(clock.format(java.util.Date(s[n / 2].t)), x(n / 2), ty, mid = true)
+        label(clock.format(java.util.Date(s.last().t)), w, ty, end = true)
         for (b in breaks) drawLine(C.dim.copy(alpha = 0.5f), Offset(x(b), 0f), Offset(x(b), h), 2f)
         highlight?.let { r -> drawRect(C.text.copy(alpha = 0.07f), Offset(x(r.first), 0f), androidx.compose.ui.geometry.Size(x(r.last) - x(r.first), h)) }
         for (i in 1 until n) {
@@ -527,8 +549,8 @@ private fun StatTiles(items: List<Pair<String, String>>, clicks: Map<String, () 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (k, v) ->
                     val click = clicks[k]
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                        .background(if (k == active) C.surface2 else C.surface)
+                    Column(Modifier.weight(1f)
+                        .let { if (k == active) it.inset(12.dp) else it.raised(12.dp, 3.dp) }
                         .let { if (click != null) it.clickable(onClick = click) else it }.padding(10.dp)) {
                         Text(k + if (click != null) (if (k == active) "  ●" else "  ›") else "",
                             color = if (k == active) C.chipText else C.dim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -687,7 +709,7 @@ private fun TripMap(s: List<Sample>, p: List<TripStats.Point>, breaks: Set<Int>,
             map.invalidate()
         }
     }
-    androidx.compose.foundation.layout.Box(modifier) { AndroidView({ map }, Modifier.fillMaxSize()); MapCredit() }
+    androidx.compose.foundation.layout.Box(modifier.clipToBounds()) { AndroidView({ map }, Modifier.fillMaxSize()); MapCredit(map) }
 }
 
 /** Every recorded sample of a trip as CSV, for analysis. */
