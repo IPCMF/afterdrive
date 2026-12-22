@@ -2,7 +2,7 @@
 :root {
   --bg: #141415; --surface: #19191B; --surface2: #232325; --chip: #232325; --chip-text: #EDEDED; --muted: #85858B;
   --text: #EDEDED; --dim: #A1A1A6; --off: #34343A; --green: #4CC38A; --amber: #F0A43A; --red: #E5484D; --blue: #5B9BE6;
-  --r: 16px; --top-h: 56px;
+  color-scheme: dark; --r: 16px; --top-h: 56px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
@@ -161,14 +161,14 @@ h3 { font-size: 14px; font-weight: 600; margin: 0; }
 .map { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-tiles { filter: grayscale(1) invert(1) brightness(.8) contrast(.9); }
-.map-attr { position: absolute; right: 4px; bottom: 2px; font-size: 10px; color: var(--dim); background: rgba(13,17,23,.7); padding: 1px 5px; border-radius: 4px; }
+.map-attr { position: absolute; right: 4px; bottom: 2px; font-size: 10px; color: var(--dim); background: rgba(20,20,21,.7); padding: 1px 5px; border-radius: 4px; }
 .map-attr a { text-decoration: underline; }
 .no-gps { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 .graph-wrap { padding: 12px 14px 0; }
 .legend { display: flex; gap: 12px; color: var(--dim); font-size: 11px; margin-bottom: 6px; flex-wrap: wrap; }
 .graph-box { position: relative; height: 170px; }
 .graph { width: 100%; height: 100%; display: block; background: var(--surface); border-radius: 12px; touch-action: none; cursor: crosshair; }
-.scrub { position: absolute; right: 6px; bottom: 6px; background: rgba(13,17,23,.72); border-radius: 10px; padding: 5px 8px;
+.scrub { position: absolute; right: 6px; bottom: 6px; background: rgba(20,20,21,.72); border-radius: 10px; padding: 5px 8px;
   font: 600 13px/1.25 ui-monospace, "SF Mono", Menlo, monospace; text-align: right; color: var(--text); pointer-events: none; }
 .scrub.left { right: auto; left: 6px; }
 .caption { color: var(--dim); font-size: 10px; margin-top: 2px; }
@@ -206,3 +206,24 @@ a.rrow:hover { background: var(--surface2); }
   background: #3a3f46; color: var(--text); padding: 10px 20px; border-radius: 24px; font-size: 14px; opacity: 0; transition: opacity .2s;
   pointer-events: none; z-index: 40; white-space: nowrap; }
 #toast.show { opacity: 1; }
+
+/* ---------- depth: raised surfaces catch light from the top left, grooves are the reverse (same as ui/Soft.kt) ---------- */
+.card, .pchip, .icon-btn, .day, .more, .stat {
+  background: linear-gradient(135deg, #232326, #18181A); border: 1px solid rgba(255,255,255,.05); border-top-color: rgba(255,255,255,.1);
+  box-shadow: 0 6px 14px rgba(0,0,0,.38), 0 1px 2px rgba(0,0,0,.4);
+}
+.pchip, .icon-btn, .day, .more, .stat { box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+.pchip.on { background: linear-gradient(135deg, #F7F7F8, #CDCDD2); }
+.stat.on, .icon-btn:active, .more:active, .day:active { background: linear-gradient(135deg, #18181A, #232326); box-shadow: inset 0 2px 5px rgba(0,0,0,.5); }
+.icon-btn { background: linear-gradient(135deg, #2B2B2F, #18181A); }
+.bar-track, .thumb, .graph, .segs, .gearbar {
+  background: linear-gradient(#0D0D0E, #161618); box-shadow: inset 0 1px 3px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06);
+}
+.trip:hover .thumb { background: linear-gradient(#0D0D0E, #161618); }
+.bar-track { height: 10px; padding: 2px; }
+.segs { height: 12px; padding: 3px; border-radius: 6px; gap: 2px; }
+.gearbar { height: 16px; padding: 3px; border-radius: 8px; }
+.days, .periods { padding: 4px 2px 12px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.dial { overflow: visible; }
+.trips-panel { scrollbar-color: #34343A transparent; }

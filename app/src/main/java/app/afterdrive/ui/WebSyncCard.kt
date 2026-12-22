@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +40,6 @@ import kotlinx.coroutines.withContext
 fun WebSyncCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    remember { WebSync.init(ctx) }
     val st by WebSync.status.collectAsState()
     var editing by remember { mutableStateOf(!WebSync.configured) }
     var repo by remember { mutableStateOf(WebSync.repo) }
@@ -51,7 +47,7 @@ fun WebSyncCard() {
     var showQr by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).padding(16.dp),
+        Modifier.fillMaxWidth().raised().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Web app", color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

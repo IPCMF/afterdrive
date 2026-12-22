@@ -50,7 +50,7 @@ export async function fetchDecrypted(key, path, { fresh = false, meta = null } =
   if (!r.ok) throw new Error(r.status === 404 ? 'not-found' : 'HTTP ' + r.status);
   if (meta) meta.lastModified = r.headers.get('Last-Modified');
   const buf = new Uint8Array(await r.arrayBuffer());
-  if (!MAGIC.every((b, i) => buf[i] === b)) throw new Error('Not a Afterdrive file');
+  if (!MAGIC.every((b, i) => buf[i] === b)) throw new Error('Not an Afterdrive file');
   let plain;
   try {
     plain = await crypto.subtle.decrypt(

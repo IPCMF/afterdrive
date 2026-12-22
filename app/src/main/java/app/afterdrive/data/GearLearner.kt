@@ -28,7 +28,7 @@ object GearLearner {
             val p = last
             // Only count a ratio that held steady since the previous reading: clutch up, in gear.
             if (p != null && p.trip == r.trip && r.t - p.t <= 5000 && abs(k - lastK) < 0.03) {
-                h.merge(bin(k), 1, Int::plus); n++
+                h[bin(k)] = (h[bin(k)] ?: 0) + 1; n++
             }
             last = r; lastK = k
         }

@@ -17,12 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -98,16 +93,10 @@ private fun Root(refuelCheck: Int, requestRefuelCheck: () -> Unit) {
     Scaffold(
         containerColor = C.bg,
         bottomBar = {
-            if (detail == null && dayView == null) NavigationBar(containerColor = C.surface) {
-                val colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = C.chipText, selectedTextColor = C.chipText, indicatorColor = C.chip,
-                    unselectedIconColor = C.muted, unselectedTextColor = C.muted,
-                )
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Trips") }, colors = colors)
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Home, null) }, label = { Text("Dashboard") }, colors = colors)
-                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Info, null) }, label = { Text("Insights") }, colors = colors)
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
-            }
+            if (detail == null && dayView == null) NavTray(listOf(
+                NavItem(0, Icons.AutoMirrored.Filled.List, "Trips"), NavItem(1, Icons.Filled.Home, "Dashboard"),
+                NavItem(3, Icons.Filled.Info, "Insights"), NavItem(2, Icons.Filled.Settings, "Settings"),
+            ), tab) { tab = it }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {

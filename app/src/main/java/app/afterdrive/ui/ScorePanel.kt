@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -110,12 +111,12 @@ fun ScorePanel(modifier: Modifier, horizontal: Boolean, period: Period, label: S
     LaunchedEffect(ver, period) { sum = withContext(Dispatchers.IO) { loadScoreSummary(period) } }
     val s = sum
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(C.surface).clickable(onClick = onClick).padding(14.dp)
+        modifier.raised().clickable(onClick = onClick).padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Driving score", color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(label, color = C.chipText, fontSize = 12.sp,
-                modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(C.chip).padding(horizontal = 10.dp, vertical = 3.dp))
+                modifier = Modifier.raised(20.dp, 3.dp).padding(horizontal = 12.dp, vertical = 5.dp))
         }
         val o = s?.overall
         if (o == null) {
@@ -195,8 +196,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.instrumentDial(valu
     val start = 135f; val sweep = 270f
     val frac = (value / 100.0).toFloat().coerceIn(0f, 1f)
     val tl = Offset(c.x - r, c.y - r); val sz = Size(r * 2, r * 2)
-    drawArc(C.surface2, start, sweep, false, tl, sz, style = Stroke(st, cap = StrokeCap.Round))
-    drawArc(color.copy(alpha = 0.9f), start, (sweep * frac).coerceAtLeast(0.5f), false, tl, sz, style = Stroke(st, cap = StrokeCap.Round))
+    // The face: a raised disc with a soft shadow around it.
+    val face = r - st * (if (big) 3.4f else 1.9f)
+    if (big) {
+        drawCircle(Brush.radialGradient(0.78f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent,
+            center = c + Offset(0f, face * 0.07f), radius = face * 1.24f), face * 1.24f, c + Offset(0f, face * 0.07f))
+        drawCircle(Brush.linearGradient(listOf(Color(0xFF29292D), Color(0xFF17171A)), c - Offset(face, face), c + Offset(face, face)), face, c)
+        drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.Transparent), c.y - face, c.y + face * 0.4f), face, c, style = Stroke(d * 0.005f))
+    }
+    // The track: a groove, with the value laid into it.
+    drawArc(Color(0xFF2A2A2E), start, sweep, false, tl, sz, style = Stroke(st * 1.25f, cap = StrokeCap.Round))
+    drawArc(Color(0xFF0E0E0F), start, sweep, false, tl, sz, style = Stroke(st * 1.05f, cap = StrokeCap.Round))
+    val lift = androidx.compose.ui.graphics.lerp(color, Color.White, 0.22f); val deep = androidx.compose.ui.graphics.lerp(color, Color.Black, 0.22f)
+    drawArc(Brush.linearGradient(listOf(deep, color, lift), Offset(c.x - r, c.y + r), Offset(c.x + r, c.y - r)),
+        start, (sweep * frac).coerceAtLeast(0.5f), false, tl, sz, style = Stroke(st * 0.85f, cap = StrokeCap.Round))
     val steps = if (big) 20 else 10
     for (i in 0..steps) {
         val f = i.toFloat() / steps
@@ -213,6 +226,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.instrumentDial(valu
     // pointer: a white dot riding the track at the value
     val pa = Math.toRadians((start + sweep * frac).toDouble())
     val pp = Offset(c.x + r * kotlin.math.cos(pa).toFloat(), c.y + r * kotlin.math.sin(pa).toFloat())
-    drawCircle(C.bg, st * 0.95f, pp)
-    drawCircle(C.text, st * 0.62f, pp)
+    drawCircle(Color.Black.copy(alpha = 0.45f), st * 0.98f, pp + Offset(0f, st * 0.12f))
+    drawCircle(Brush.linearGradient(listOf(Color.White, Color(0xFFC4C4C9)), pp - Offset(st, st), pp + Offset(st, st)), st * 0.78f, pp)
 }

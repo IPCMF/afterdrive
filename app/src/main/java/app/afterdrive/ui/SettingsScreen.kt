@@ -36,11 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,8 +88,6 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
     var refuels by remember { mutableStateOf<List<Refuel>>(emptyList()) }
     var picker by remember { mutableStateOf(false) }
     var codes by remember { mutableStateOf<String?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
     LaunchedEffect(ver, tick) { withContext(Dispatchers.IO) { refuels = Db.refuels(); DebugLog.load() } }
     // Contents page: null = the list; otherwise the key of the open page.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
@@ -179,12 +172,23 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
             val ignoring = pm.isIgnoringBatteryOptimizations(ctx.packageName)
             Text(if (ignoring) "✓ Battery optimisation is off for Afterdrive" else "Battery optimisation is on, so Android may stop logging",
                 color = if (ignoring) C.green else C.red, fontSize = 13.sp)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val always = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                var ok by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, always) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok = it }
+                if (ok) Text("✓ Location allowed all the time", color = C.green, fontSize = 13.sp)
+                else {
+                    Text("Routes stop recording after the phone restarts, until you open the app. To avoid that, choose \"Allow all the time\" for location. " +
+                        "The app still only uses it while the adapter is awake.", color = C.dim, fontSize = 12.sp)
+                    OutlinedButton(onClick = { ask.launch(always) }) { Text("Allow location after restarts") }
+                }
+            }
             if (!ignoring) Button(onClick = {
                 @SuppressLint("BatteryLife")
                 val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
                 ctx.startActivity(i)
             }) { Text("Allow background running") }
-            Text("Some phones have a second setting. On Samsung: Settings → Device care → Battery → App power management, and keep Afterdrive out of \"Sleeping apps\".",
+            Text("Many makers add their own battery limits. Samsung: keep Afterdrive out of \"Sleeping apps\". Xiaomi, Oppo, Vivo, Realme, Huawei and OnePlus: allow auto-start and set battery use to unrestricted.",
                 color = C.dim, fontSize = 12.sp)
         }
 
@@ -234,7 +238,10 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                         onRefuelAdded()
                     }
                 }) { Text("I just filled up") }
-                OutlinedButton(onClick = { confirmReset = true }) { Text("Reset") }
+            }
+            if (usable > 0 || Prefs.fuelFactor != 1f) {
+                HoldButton("Hold to reset calibration") { Db.resetCalibration(); tick++ }
+                Text("Resetting goes back to ×1.000 and past fill-ups stop counting. Trips and fill-up history stay.", color = C.dim, fontSize = 12.sp)
             }
             refuels.take(8).forEach { r ->
                 Text(
@@ -283,10 +290,15 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                         codes = res.fold({ if (it.isEmpty()) "No fault codes stored ✓" else it.joinToString("\n") }, { it.message })
                     }
                 }) { Text("Read codes") }
-                OutlinedButton(onClick = { confirmClear = true }) { Text("Clear codes") }
+                HoldButton("Hold to clear codes") {
+                    scope.launch {
+                        val r = DiagRequest.ClearCodes(); ObdService.diag.send(r)
+                        codes = r.result.await().fold({ "Codes cleared" }, { it.message })
+                    }
+                }
             }
             codes?.let { Text(it, color = C.text, fontFamily = FontFamily.Monospace) }
-            Text("Works while the car is connected. Look codes up before clearing: clearing also turns off the engine light.",
+            Text("Works while the car is connected. Look codes up before clearing: it erases them and turns off the engine light. If the fault is real, it will come back.",
                 color = C.dim, fontSize = 12.sp)
         }
 
@@ -328,7 +340,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                     title = { Text("Replace all trips?") },
                     text = { Text("Every trip and fill-up will be replaced with the contents of the backup. A copy of your current data is kept in the app's debug folder first.") },
                     confirmButton = {
-                        TextButton(onClick = {
+                        HoldButton("Hold to replace") {
                             restorePick = null
                             scope.launch {
                                 val msg = withContext(Dispatchers.IO) {
@@ -344,7 +356,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                                 }
                                 Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
                             }
-                        }) { Text("Restore") }
+                        }
                     },
                     dismissButton = { TextButton(onClick = { restorePick = null }) { Text("Cancel") } },
                 )
@@ -381,7 +393,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
             DebugRow("Supported PIDs", pids.ifBlank { "--" })
             Spacer(Modifier.height(6.dp))
             Text("Log", color = C.text, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.bg).padding(8.dp)) {
+            Column(Modifier.fillMaxWidth().inset().padding(10.dp)) {
                 if (log.isEmpty()) Text("Nothing yet", color = C.dim, fontSize = 11.sp)
                 log.take(20).forEach { Text(it, color = C.dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
             }
@@ -419,7 +431,6 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                         if (f != null) shareFile(ctx, f)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = if (recording) C.red else C.text),
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text(if (recording) "■  Stop and share" else "●  Start debug recording", fontWeight = FontWeight.SemiBold) }
             if (recording) Text("Recording… keep the app installed and drive as normal. The screen can be off.", color = C.red, fontSize = 12.sp)
@@ -438,28 +449,6 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
         DebugLog.add("Adapter locked: $name ($addr, ${if (ble) "BLE" else "Classic"})")
         ObdService.start(ctx)
     }
-    if (confirmClear) AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        title = { Text("Clear fault codes?") },
-        text = { Text("This erases stored codes and turns off the engine warning light. If the fault is real, it will come back.") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmClear = false
-                scope.launch {
-                    val r = DiagRequest.ClearCodes(); ObdService.diag.send(r)
-                    codes = r.result.await().fold({ "Codes cleared" }, { it.message })
-                }
-            }) { Text("Clear", color = C.red) }
-        },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
-    )
-    if (confirmReset) AlertDialog(
-        onDismissRequest = { confirmReset = false },
-        title = { Text("Reset calibration?") },
-        text = { Text("The factor goes back to ×1.000 and past fill-ups stop counting toward it. Your trips and fill-up history stay.") },
-        confirmButton = { TextButton(onClick = { confirmReset = false; Db.resetCalibration(); tick++ }) { Text("Reset", color = C.red) } },
-        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
-    )
 }
 
 /** Title of the open settings page, so a card with the same title doesn't repeat it. */
@@ -468,7 +457,7 @@ private val LocalPageTitle = compositionLocalOf { "" }
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).padding(16.dp),
+        Modifier.fillMaxWidth().raised().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (title != LocalPageTitle.current) Text(title, color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -504,7 +493,7 @@ private fun DevicePicker(onDismiss: () -> Unit, onPick: (String, String, Boolean
         try {
             adapter?.bondedDevices?.forEach { d ->
                 val ble = d.type == android.bluetooth.BluetoothDevice.DEVICE_TYPE_LE
-                found.putIfAbsent(d.address, (d.name ?: d.address) to ble)
+                if (d.address !in found) found[d.address] = (d.name ?: d.address) to ble
             }
             scanner?.startScan(cb)
         } catch (_: SecurityException) { scanning = false }

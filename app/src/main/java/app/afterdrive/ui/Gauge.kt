@@ -65,7 +65,9 @@ fun Gauge(
                 val sweep = 270f
                 val arcStroke = d * 0.022f
                 val tl = Offset(c.x - r, c.y - r)
-                drawArc(C.surface2, start, sweep, false, tl, Size(r * 2, r * 2), style = Stroke(arcStroke, cap = StrokeCap.Round))
+                drawCircle(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF232326), Color(0xFF161618)), tl, tl + Offset(r * 2, r * 2)), r * 0.99f, c)
+                drawArc(Color(0xFF2A2A2E), start, sweep, false, tl, Size(r * 2, r * 2), style = Stroke(arcStroke * 1.3f, cap = StrokeCap.Round))
+                drawArc(Color(0xFF0E0E0F), start, sweep, false, tl, Size(r * 2, r * 2), style = Stroke(arcStroke, cap = StrokeCap.Round))
                 if (redFrom != null) {
                     val f = ((redFrom - min) / (max - min)).toFloat()
                     drawArc(if (enabled) C.red else C.off, start + sweep * f, sweep * (1 - f), false, tl, Size(r * 2, r * 2),

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,7 +82,7 @@ fun SettingsIndex(
     onOrderChanged: () -> Unit,
     onReset: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface)) {
+    Column(Modifier.fillMaxWidth().raised()) {
         order.forEachIndexed { i, key ->
             val e = SETTINGS_ENTRIES.first { it.key == key }
             Row(
@@ -92,10 +91,7 @@ fun SettingsIndex(
                     .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(C.surface2),
-                    contentAlignment = Alignment.Center) {
-                    Icon(e.icon, null, tint = C.dim, modifier = Modifier.size(18.dp))
-                }
+                IconDisc(e.icon)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.title, color = C.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)

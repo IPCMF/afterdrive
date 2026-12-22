@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -146,6 +147,11 @@ fun DashboardScreen() {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         StatusRow(live.status, live.message, live.coolant)
         Spacer(Modifier.height(8.dp))
+      // Fills the screen, but scrolls instead of squashing when the screen is small or the text is large.
+      androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+       val need = (if (landscape) 230.dp else 470.dp) * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+       val scroll = androidx.compose.foundation.rememberScrollState()
+       Column(if (maxHeight < need) Modifier.verticalScroll(scroll).height(need) else Modifier.fillMaxSize()) {
         if (landscape) {
             Row(Modifier.weight(1f)) {
                 tiles(Modifier.weight(1f).fillMaxHeight())
@@ -161,6 +167,8 @@ fun DashboardScreen() {
             Spacer(Modifier.height(10.dp))
             gauges(Modifier.weight(2f).fillMaxWidth(), false)
         }
+       }
+      }
     }
 }
 
@@ -204,7 +212,7 @@ fun RowScope.Tile(title: String, value: String, unit: String, sub: String, accen
   Box(Modifier.weight(1f).fillMaxHeight()) {
     Column(
         Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(14.dp)).background(C.surface)
+            .raised()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
@@ -230,11 +238,11 @@ private fun FuelMeter(level: Float, accent: Color) {
     val lit = if (accent == C.text) C.green else accent
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("E", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.weight(1f).padding(horizontal = 6.dp).height(8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.weight(1f).padding(horizontal = 6.dp).height(12.dp).inset(6.dp).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (i in 0 until 10) {
                 val on = level * 10f > i + 0.25f
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                    .background(if (on) lit else C.surface2))
+                    .background(if (on) lit else androidx.compose.ui.graphics.Color(0xFF1C1C1E)))
             }
         }
         Text("F", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)

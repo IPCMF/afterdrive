@@ -56,11 +56,11 @@ object MonthlySummary {
             }
         }
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "Monthly summary", NotificationManager.IMPORTANCE_DEFAULT))
+        if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CH, "Monthly summary", NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(ctx, 8, Intent(ctx, app.afterdrive.ui.MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH)
-            .setSmallIcon(R.drawable.ic_fg).setContentTitle(title).setContentText(lines.first())
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(lines.first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
             .setAutoCancel(true).setContentIntent(pi).build()
         try { NotificationManagerCompat.from(ctx).notify(300, n) } catch (_: SecurityException) {}

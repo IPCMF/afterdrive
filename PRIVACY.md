@@ -28,7 +28,7 @@ Each service handles your IP address under its own privacy policy.
 
 ## Permissions
 
-- **Location:** records your route while the engine is running, including with the screen off. It switches on when the adapter wakes up and off when the car disconnects.
+- **Location:** records your route while the engine is running, including with the screen off. It switches on when the adapter wakes up and off when the car disconnects. "Allow all the time" is optional and only needed for routes to record after the phone restarts.
 - **Bluetooth:** finds and talks to the OBD adapter.
 - **Notifications:** warnings, and the logging notice Android requires.
 - **Internet:** only the three features above.

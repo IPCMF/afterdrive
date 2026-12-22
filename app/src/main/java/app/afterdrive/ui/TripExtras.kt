@@ -65,7 +65,7 @@ fun TripExtras(t: Trip, samples: List<Sample>) {
 
 @Composable
 fun InfoCard(title: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).padding(14.dp),
+    Column(Modifier.fillMaxWidth().raised().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

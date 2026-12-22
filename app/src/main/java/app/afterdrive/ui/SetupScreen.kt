@@ -17,14 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.afterdrive.data.CAR_PRESETS
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.painterResource
+import app.afterdrive.R
 import app.afterdrive.data.Car
 import app.afterdrive.data.Prefs
 import app.afterdrive.obd.Fuel
@@ -60,7 +63,10 @@ fun SetupScreen(onDone: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (step == 0) {
-            Text("Afterdrive", color = C.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 24.dp))
+            Box(Modifier.padding(top = 24.dp).size(72.dp).raised(18.dp)) {
+                Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().scale(1.4f))
+            }
+            Text("Afterdrive", color = C.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             Text("Leave a phone in the car. It records every drive through an OBD adapter, and you look at the results when you're home.",
                 color = C.dim, fontSize = 15.sp)
             PrivacyFacts()
@@ -176,13 +182,14 @@ fun CarForm() {
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (v, label) ->
             Text(label, color = if (v == selected) C.bg else C.text, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (v == selected) C.text else C.surface2)
-                    .clickable { onPick(v) }.padding(horizontal = 12.dp, vertical = 10.dp))
+                modifier = (if (v == selected) Modifier.raised(RoundedCornerShape(12.dp), 3.dp, androidx.compose.ui.graphics.Color(0xFFF7F7F8), androidx.compose.ui.graphics.Color(0xFFCDCDD2)) else Modifier.raised(12.dp, 3.dp))
+                    .selectable(v == selected, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(v) }.padding(horizontal = 12.dp, vertical = 14.dp))
         }
     }
 }
@@ -207,7 +214,6 @@ fun CarSettings() {
 @Composable
 fun PrivacySettings() {
     val ctx = LocalContext.current
-    var confirm by remember { mutableStateOf(false) }
     PrivacyFacts()
     InfoCard("Optional online features") {
         OnlineSwitches()
@@ -221,15 +227,7 @@ fun PrivacySettings() {
     InfoCard("Delete everything") {
         Text("Erases every trip, fill-up, setting and file this app has stored on the phone. If you set up the web app, delete its GitHub repository separately.",
             color = C.dim, fontSize = 13.sp)
-        OutlinedButton(onClick = { confirm = true }) { Text("Delete all data", color = C.red) }
+        Text("This can't be undone. The app will close.", color = C.dim, fontSize = 13.sp)
+        HoldButton("Hold to delete all data", ms = 2500) { ctx.getSystemService(ActivityManager::class.java).clearApplicationUserData() }
     }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Delete all data?") },
-        text = { Text("This can't be undone. The app will close.") },
-        confirmButton = {
-            TextButton(onClick = { ctx.getSystemService(ActivityManager::class.java).clearApplicationUserData() }) { Text("Delete", color = C.red) }
-        },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-    )
 }

@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -78,7 +76,7 @@ fun DoorChimeSetup() {
                     tick++
                 }
             }) { Text(if (st.busy) "Working…" else "Run step ${st.step + 1}") }
-            OutlinedButton(enabled = !st.busy, onClick = { DoorFinder.reset(); err = null; tick++ }) { Text("Start over") }
+            HoldButton("Hold to start over", enabled = !st.busy) { DoorFinder.reset(); err = null; tick++ }
             if (door != null || boot != null) OutlinedButton(onClick = {
                 DoorConfig.save(ctx, "door", null); DoorConfig.save(ctx, "boot", null); tick++
             }) { Text("Turn off") }

@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="96" alt="Afterdrive logo: a road running out of a dial">
+
 # Afterdrive
 
 **An Android app that turns an old phone and a cheap OBD adapter into a trip logger for your car. You look at it when you get home.**
@@ -6,7 +8,11 @@ Leave the phone in the car. When the engine starts, Afterdrive connects to the a
 
 No account, no adverts, no analytics. Your trips stay on your phone.
 
-> **Status: early.** Tested on one car, a SEAT Mii 1.0 MPI, with a Vgate iCar Pro BLE adapter. Other cars should work through standard OBD, but nobody has confirmed them yet. Reports are welcome.
+> **Status: early.** The recording code was developed and driven in one car, a SEAT Mii 1.0 MPI, with a Vgate iCar Pro BLE adapter. Other cars should work through standard OBD, but nobody has confirmed them yet. Reports are welcome.
+
+![The web view with example data: driving score, fuel cost, miles to empty and a list of trips](docs/web-app.jpg)
+
+*The optional web view, with invented trips.*
 
 ## What it shows you
 
@@ -22,7 +28,7 @@ No account, no adverts, no analytics. Your trips stay on your phone.
 
 ## What you need
 
-- An Android phone, version 8.0 or later. No SIM needed.
+- An Android phone, version 6.0 or later. No SIM needed. Bluetooth LE adapters need a phone with Bluetooth LE.
 - An ELM327-compatible Bluetooth adapter (Bluetooth LE or Classic). One that sleeps by itself is best, so it doesn't drain the battery.
 - A car with OBD-II. In Europe that is petrol cars from 2001 and diesels from 2004, roughly.
 
@@ -32,7 +38,7 @@ No account, no adverts, no analytics. Your trips stay on your phone.
 2. Choose what may go online. Both options start switched off.
 3. Pick your car from the presets, or type in the engine size, fuel, tank and gearbox.
 4. Plug in the adapter, switch the ignition on, and choose it in **Settings → Connection**.
-5. In **Settings → Background running**, allow the app to run in the background.
+5. In **Settings → Background running**, allow the app to run in the background. On Android 10 or later, also choose "Allow all the time" for location if you want routes to keep recording after the phone restarts.
 
 After two full fill-ups with the litres entered, the mpg is corrected to match the pump.
 
@@ -57,6 +63,8 @@ Trips are stored only on the phone, and Android's cloud backup is disabled for t
 
 ## Known limits
 
+- Run on a real phone with Android 9. Startup is tested on simulated Android 6, 9, 12 and 14, but Bluetooth and GPS aren't, so other versions need real-world reports.
+- Some phone makers stop background apps to save battery. The app says what to change, but can't change it for you.
 - Units are UK only for now: miles, UK mpg, litres and pence.
 - Presets are starting figures. Only the one marked "tested" has been driven with the app.
 - Automatics don't get gear statistics.

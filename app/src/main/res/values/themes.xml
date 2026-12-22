@@ -5,5 +5,4 @@
         <item name="android:statusBarColor">#141415</item>
         <item name="android:navigationBarColor">#19191B</item>
     </style>
-    <color name="ic_bg">#101418</color>
 </resources>

@@ -35,9 +35,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,7 +98,6 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
     val list = trips
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
-    var confirm by remember { mutableStateOf(false) }
     BackHandlerCompat(selecting) { selecting = false; chosen.clear() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +107,6 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
                 TextButton(onClick = { if (list != null) { if (chosen.size == list.size) chosen.clear() else { chosen.clear(); chosen.addAll(list.map { it.id }) } } }) {
                     Text(if (list != null && chosen.size == list.size) "None" else "All")
                 }
-                TextButton(enabled = chosen.isNotEmpty(), onClick = { confirm = true }) { Text("Delete", color = if (chosen.isNotEmpty()) C.red else C.off) }
                 TextButton(onClick = { selecting = false; chosen.clear() }) { Text("Cancel") }
             } else if (!list.isNullOrEmpty()) {
                 TextButton(onClick = { selecting = true }) { Text("Select") }
@@ -123,7 +119,7 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
                 color = C.dim, modifier = Modifier.padding(24.dp)
             )
             else -> LazyColumn(
-                Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!selecting) item(key = "days") { DayStrip(list, onOpenDay) }
@@ -140,20 +136,16 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
                 }
             }
         }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Delete ${chosen.size} trip${if (chosen.size == 1) "" else "s"}?") },
-        text = { Text("Their routes and all recorded data are removed for good. Totals and scores update.") },
-        confirmButton = {
-            TextButton(onClick = {
+        if (selecting) Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            HoldButton(if (chosen.isEmpty()) "Choose trips to delete" else "Hold to delete ${chosen.size} trip${if (chosen.size == 1) "" else "s"}",
+                Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) {
                 val ids = chosen.toList()
-                confirm = false; selecting = false; chosen.clear()
+                selecting = false; chosen.clear()
                 Db.deleteTrips(ids)
-            }) { Text("Delete", color = C.red) }
-        },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-    )
+            }
+            Text("Routes and recorded data are removed for good.", color = C.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
 }
 
 @Composable
@@ -163,7 +155,7 @@ private fun BackHandlerCompat(enabled: Boolean, onBack: () -> Unit) =
 @Composable
 private fun TripCard(t: Trip, estimate: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).clickable(onClick = onClick).padding(10.dp),
+        Modifier.fillMaxWidth().raised().clickable(onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RouteThumb(TripStats.parsePreview(t.preview), Modifier.size(84.dp))
@@ -190,7 +182,7 @@ private fun TripCard(t: Trip, estimate: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun RouteThumb(pts: List<Pair<Double, Double>>, modifier: Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(12.dp)).background(C.surface2)) {
+    Canvas(modifier.inset()) {
         if (pts.size < 2) return@Canvas
         val minLat = pts.minOf { it.first }; val maxLat = pts.maxOf { it.first }
         val minLon = pts.minOf { it.second }; val maxLon = pts.maxOf { it.second }
@@ -232,11 +224,11 @@ private fun DayStrip(trips: List<Trip>, onOpenDay: (Long) -> Unit) {
     val days = remember(trips) { trips.groupBy { dayStart(it.startMs) }.toList().sortedByDescending { it.first } }
     Column {
         Text("By day", color = C.dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 6.dp)) {
             items(days, key = { it.first }) { (day, ts) ->
                 val km = ts.sumOf { it.distKm }; val l = ts.sumOf { it.litres() }
                 val mpg = Units.mpg(km, l)
-                Column(Modifier.clip(RoundedCornerShape(14.dp)).background(C.surface).clickable { onOpenDay(day) }
+                Column(Modifier.raised().clickable { onOpenDay(day) }
                     .padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(dayLabel(day), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Text("${ts.size} trip${if (ts.size == 1) "" else "s"} · ${Fmt.miles(km * Units.MI_PER_KM)} mi", color = C.dim, fontSize = 12.sp)
@@ -314,7 +306,6 @@ fun TripDetailScreen(id: Long, onBack: () -> Unit) {
     val ver by Db.version.collectAsState()
     var trip by remember { mutableStateOf<Trip?>(null) }
     var samples by remember { mutableStateOf<List<Sample>>(emptyList()) }
-    var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(id, ver) {
         withContext(Dispatchers.IO) { trip = Db.trip(id); samples = Db.samples(id) }
     }
@@ -341,7 +332,7 @@ fun TripDetailScreen(id: Long, onBack: () -> Unit) {
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }) { Icon(Icons.Filled.Refresh, "Recalculate trip", tint = C.dim) }
-            IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete trip", tint = C.dim) }
+            HoldIconButton(Icons.Filled.Delete, "Hold to delete trip") { Db.deleteTrip(id); onBack() }
         }
         if (t == null) return@Column
         val points = remember(samples) { TripStats.rolling(samples, Prefs.fuelFactor) }
@@ -353,14 +344,6 @@ fun TripDetailScreen(id: Long, onBack: () -> Unit) {
             TripExtras(t, samples)
         }
     }
-
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this trip?") },
-        text = { Text("Its route and data will be removed. This can't be undone.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; Db.deleteTrip(id); onBack() }) { Text("Delete", color = C.red) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
 }
 
 /**
@@ -502,7 +485,7 @@ private fun MpgGraph(s: List<Sample>, p: List<TripStats.Point>, breaks: Set<Int>
     val maxSpeed = max(s.maxOf { it.speedKmh }, 30.0)
     fun idx(x: Float, w: Float) = ((x / w) * (s.size - 1)).toInt().coerceIn(0, s.lastIndex)
     Canvas(
-        modifier.clip(RoundedCornerShape(12.dp)).background(C.surface)
+        modifier.inset()
             .pointerInput(s) {
                 detectTapGestures { onSel(idx(it.x, size.width.toFloat())) }
             }

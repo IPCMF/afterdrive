@@ -120,14 +120,26 @@ function renderPage() {
 
 // ---------------- overview ----------------
 
+let dialId = 0;
 function dial(value, color, big) {
   const d = 100, st = d * (big ? 0.045 : 0.075), r = d / 2 - st / 2, c = d / 2;
   const start = 135, sweep = 270, frac = Math.max(0, Math.min(1, value / 100));
   const pt = (ang, rad) => [c + rad * Math.cos((ang * Math.PI) / 180), c + rad * Math.sin((ang * Math.PI) / 180)];
   const arc = (a0, a1) => { const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r); return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
   const svg = s('svg', { viewBox: `0 0 ${d} ${d}`, class: 'dial' });
-  svg.append(s('path', { d: arc(start, start + sweep), stroke: C.surface2, 'stroke-width': st, fill: 'none', 'stroke-linecap': 'round' }));
-  svg.append(s('path', { d: arc(start, start + Math.max(sweep * frac, 0.5)), stroke: color, 'stroke-opacity': 0.9, 'stroke-width': st, fill: 'none', 'stroke-linecap': 'round' }));
+  const id = 'g' + (dialId++), stop = (o, c, a = 1) => s('stop', { offset: o, 'stop-color': c, 'stop-opacity': a });
+  const grad = (n, kids, a = {}) => { const g = s('linearGradient', { id: id + n, x1: 0, y1: 0, x2: 1, y2: 1, ...a }); g.append(...kids); return g; };
+  const defs = s('defs', {}), sh = s('radialGradient', { id: id + 's' });
+  sh.append(stop(0.78, '#000', 0.55), stop(1, '#000', 0));
+  defs.append(sh, grad('f', [stop(0, '#29292D'), stop(1, '#17171A')]), grad('v', [stop(0, rgb(lerpHex(color, '#000000', 0.22))), stop(0.5, color), stop(1, rgb(lerpHex(color, '#FFFFFF', 0.22)))], { y1: 1, y2: 0 }));
+  svg.append(defs);
+  if (big) {
+    const face = r - st * 3.4;
+    svg.append(s('circle', { cx: c, cy: c + face * 0.07, r: face * 1.24, fill: `url(#${id}s)` }), s('circle', { cx: c, cy: c, r: face, fill: `url(#${id}f)`, stroke: '#fff', 'stroke-opacity': 0.06 }));
+  }
+  svg.append(s('path', { d: arc(start, start + sweep), stroke: '#2A2A2E', 'stroke-width': st * 1.25, fill: 'none', 'stroke-linecap': 'round' }));
+  svg.append(s('path', { d: arc(start, start + sweep), stroke: '#0E0E0F', 'stroke-width': st * 1.05, fill: 'none', 'stroke-linecap': 'round' }));
+  svg.append(s('path', { d: arc(start, start + Math.max(sweep * frac, 0.5)), stroke: `url(#${id}v)`, 'stroke-width': st * 0.85, fill: 'none', 'stroke-linecap': 'round' }));
   const steps = big ? 20 : 10;
   for (let i = 0; i <= steps; i++) {
     const f = i / steps, major = big ? i % 2 === 0 : i % 5 === 0, ang = start + sweep * f;
@@ -138,7 +150,7 @@ function dial(value, color, big) {
       'stroke-width': d * (major ? 0.012 : 0.007), 'stroke-linecap': 'round' }));
   }
   const [px, py] = pt(start + sweep * frac, r);
-  svg.append(s('circle', { cx: px, cy: py, r: st * 0.95, fill: C.bg }), s('circle', { cx: px, cy: py, r: st * 0.62, fill: C.text }));
+  svg.append(s('circle', { cx: px, cy: py, r: st * 0.95, fill: C.bg }), s('circle', { cx: px, cy: py, r: st * 0.75, fill: C.text }));
   return svg;
 }
 

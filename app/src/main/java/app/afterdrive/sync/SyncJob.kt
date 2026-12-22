@@ -62,7 +62,7 @@ class SyncJob : JobService() {
             val js = ctx.getSystemService(JobScheduler::class.java) ?: return
             WebSync.init(ctx)
             val min = WebSync.intervalMin
-            val pending = js.getPendingJob(ID)
+            val pending = js.allPendingJobs.firstOrNull { it.id == ID }
             if (min == WebSync.OVERNIGHT) {
                 // One-shot job at 3 AM that also needs the charger and Wi-Fi; it books the next night itself.
                 if (!force && pending != null && !pending.isPeriodic) return

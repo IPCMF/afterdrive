@@ -28,6 +28,7 @@ class App : Application() {
                 Prefs.recalcVersion = ver
             } catch (_: Exception) {}
         }.start()
+        if (android.os.Build.VERSION.SDK_INT < 26) return // no notification channels before Android 8
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CH_SERVICE, "Background logging", NotificationManager.IMPORTANCE_LOW)

@@ -164,7 +164,7 @@ export class Data {
     let periodMpg = null;
     if (p.id !== 'SINCE_FILL') { const pt = this.totalsSince(this.sinceMs(p)); if (pt.miles >= 0.5) periodMpg = pt.mpg; }
     const basis = [p.id === 'SINCE_FILL' ? sinceFill : periodMpg, sinceFill, all.miles >= 10 ? all.mpg : null]
-      .find(v => v != null && v > 5) ?? 50;
+      .find(v => v != null && v > 5) ?? CAR.goodMpg * 0.9;
     const tank = P.tankLitres || 35;
     const pct = P.lastFuelPct >= 0 ? P.lastFuelPct : null;
     const lastFull = this.refuels.find(r => r.full === 1 && r.pending !== 1);

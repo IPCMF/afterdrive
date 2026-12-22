@@ -107,7 +107,7 @@ class ObdService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startInForeground()
+        if (!startInForeground()) return
         Thread { app.afterdrive.widget.MonthlySummary.check(this); app.afterdrive.widget.FuelWidget.update(this) }.start()
         // Plugging in the charger or Bluetooth turning on usually means the car just started: retry now.
         val f = IntentFilter().apply {
@@ -126,6 +126,8 @@ class ObdService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Again on every start: opening the app or granting location lets the service add what it couldn't use before.
+        if (!startInForeground()) return START_NOT_STICKY
         if (intent?.getBooleanExtra(EXTRA_FORCE, false) == true) forceNow = true
         poke.trySend(Unit)
         return START_STICKY
@@ -571,7 +573,7 @@ class ObdService : Service() {
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, App.CH_SERVICE)
-            .setSmallIcon(R.drawable.ic_fg)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Afterdrive")
             .setContentText(text)
             .setOngoing(true)
@@ -592,21 +594,25 @@ class ObdService : Service() {
         val i = Intent(this, MainActivity::class.java).apply { if (openRefuel) putExtra(MainActivity.EXTRA_REFUEL, true) }
         val pi = PendingIntent.getActivity(this, id, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(this, App.CH_ALERTS)
-            .setSmallIcon(R.drawable.ic_fg).setContentTitle(title).setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true).setContentIntent(pi).build()
         try { NotificationManagerCompat.from(this).notify(100 + id, n) } catch (_: Exception) {}
     }
 
-    private fun startInForeground() {
-        var type = 0
-        if (Build.VERSION.SDK_INT >= 29) {
-            if (Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT))
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            if (granted(Manifest.permission.ACCESS_FINE_LOCATION))
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    /**
+     * Android 14+ refuses the location type when the service starts in the background (after a restart) without
+     * "Allow all the time". Falls back to logging without GPS rather than not logging at all.
+     */
+    private fun startInForeground(): Boolean {
+        val notif = buildNotif(lastNotifText.ifEmpty { "Starting…" })
+        val types = if (Build.VERSION.SDK_INT < 29) listOf(0) else {
+            val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) listOf(base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, base) else listOf(base)
         }
-        ServiceCompat.startForeground(this, NOTIF_ID, buildNotif("Starting…"), type)
+        for (t in types) try { ServiceCompat.startForeground(this, NOTIF_ID, notif, t); return true } catch (_: Exception) {}
+        stopSelf()
+        return false
     }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
@@ -660,6 +666,9 @@ class ObdService : Service() {
         /** Does nothing until the first-run setup is finished: no Bluetooth or location before that. */
         fun start(ctx: Context, force: Boolean = false) {
             if (!Prefs.setupDone) return
+            // Android 12+: the service may not run until "nearby devices" is allowed.
+            if (Build.VERSION.SDK_INT >= 31 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
             ContextCompat.startForegroundService(ctx, Intent(ctx, ObdService::class.java).putExtra(EXTRA_FORCE, force))
         }
     }
