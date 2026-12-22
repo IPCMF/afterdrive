@@ -1,0 +1,16 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+local.properties
+.idea/
+
+# Private: never commit keys, trips or recordings
+keystore.properties
+*.keystore
+*.jks
+*.db
+*.csv
+debug/

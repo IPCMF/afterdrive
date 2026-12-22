@@ -1,0 +1,86 @@
+# Afterdrive
+
+**An Android app that turns an old phone and a cheap OBD adapter into a trip logger for your car. You look at it when you get home.**
+
+Leave the phone in the car. When the engine starts, Afterdrive connects to the adapter, records the drive, and lets the adapter go back to sleep when you park. There is nothing to press.
+
+No account, no adverts, no analytics. Your trips stay on your phone.
+
+> **Status: early.** Tested on one car, a SEAT Mii 1.0 MPI, with a Vgate iCar Pro BLE adapter. Other cars should work through standard OBD, but nobody has confirmed them yet. Reports are welcome.
+
+## What it shows you
+
+| | |
+|---|---|
+| **Trips** | Route coloured by mpg, a graph you can drag along the map, best and worst half mile, cost |
+| **Dashboard** | Driving score, miles to empty, fuel cost and mpg since your last fill-up |
+| **Car health** | Battery at rest and charging, warm-up time, fuel trim, hottest coolant, per trip and over time |
+| **Insights** | Where you idle most, how cold weather affects mpg, how each run of a regular route compares |
+| **Gears** | Time in each gear and when you change up, for manuals. The ratios are learned from your driving |
+| **Warnings** | Overheating, low fuel, a weak battery, and a chime if you rev hard while the engine is cold |
+| **Extras** | Read and clear fault codes, home screen widget, monthly summary, CSV export, backup and restore |
+
+## What you need
+
+- An Android phone, version 8.0 or later. No SIM needed.
+- An ELM327-compatible Bluetooth adapter (Bluetooth LE or Classic). One that sleeps by itself is best, so it doesn't drain the battery.
+- A car with OBD-II. In Europe that is petrol cars from 2001 and diesels from 2004, roughly.
+
+## Setting up
+
+1. Build the app (below) and install it.
+2. Choose what may go online. Both options start switched off.
+3. Pick your car from the presets, or type in the engine size, fuel, tank and gearbox.
+4. Plug in the adapter, switch the ignition on, and choose it in **Settings → Connection**.
+5. In **Settings → Background running**, allow the app to run in the background.
+
+After two full fill-ups with the litres entered, the mpg is corrected to match the pump.
+
+## How it measures fuel
+
+When it connects, the app asks the car which sensors it has and uses the best one available:
+
+1. **Fuel rate**, if the car reports it directly.
+2. **Air flow sensor (MAF)**.
+3. **Manifold pressure (MAP)** with temperature, revs and engine size. This is what the tested car uses.
+4. **Engine load**, as a rough last resort.
+
+Diesels without a fuel rate or lambda reading are the least accurate until calibrated. Hybrids and electric cars aren't supported.
+
+## Privacy
+
+Trips are stored only on the phone, and Android's cloud backup is disabled for the app. Three features use the internet, and all are off until you turn them on: street maps, the UK average fuel price, and the web app. [PRIVACY.md](PRIVACY.md) lists exactly what each one sends and to whom.
+
+## Optional web app
+
+`web/` is a static page for viewing trips in a browser. The phone encrypts everything before uploading it to a GitHub repository you own. The app works fully without it. See [web/README.md](web/README.md).
+
+## Known limits
+
+- Units are UK only for now: miles, UK mpg, litres and pence.
+- Presets are starting figures. Only the one marked "tested" has been driven with the app.
+- Automatics don't get gear statistics.
+- The door and boot chime is experimental and only searches VW Group cars.
+
+## Building
+
+You need JDK 17 and the Android SDK (platform 35).
+
+```
+./gradlew assembleDebug        # app/build/outputs/apk/debug
+./gradlew testDebugUnitTest
+```
+
+## Helping out
+
+The most useful thing is trying it on another car. Open an issue with the make, model, year, engine, adapter, and the "Fuel measured by" line from **Settings → Your car**. **Don't attach backups, CSV exports or debug recordings to a public issue.** They contain your routes, including where you live.
+
+## Safety and disclaimer
+
+Don't use the app while driving. Readings are estimates and don't replace your dashboard, a mechanic or an MOT. Clearing fault codes erases information a garage may need. You use the app and an OBD adapter at your own risk.
+
+Afterdrive is an independent project. It isn't affiliated with or endorsed by any car or adapter maker. Names are used only to say what the app works with.
+
+## Licence
+
+[MIT](LICENSE). Uses [osmdroid](https://github.com/osmdroid/osmdroid), [ZXing](https://github.com/zxing/zxing) and AndroidX (all Apache 2.0). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
