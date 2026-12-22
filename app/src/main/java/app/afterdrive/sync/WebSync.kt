@@ -27,9 +27,10 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Copies every closed trip, its samples, the fill-ups and the settings the dashboard needs to a
  * GitHub repo for the Afterdrive web page. Everything is gzipped then encrypted (AES-256-GCM) on the phone
- * with a random key that only leaves the phone inside the device setup link (after the '#').
+ * with a random key. The key leaves the phone inside the setup QR code, and locked with the setup code (see [SetupCode]).
  *
  * Repo layout:  data/index.bin  (trip list, fill-ups, prefs, per-trip scores)
+ *               data/unlock.bin (the key, locked with the setup code)
  *               data/t/<name>.bin  (one trip's samples; name = HMAC of trip id + content, so it says nothing)
  * File format:  "MLE1" + 12-byte IV + AES-GCM(gzip(JSON)), with the file's path as associated data.
  */
@@ -62,7 +63,17 @@ object WebSync {
 
     var repo: String
         get() = cfg.optString("repo", "")
-        set(v) { cfg.put("repo", v.trim().removePrefix("https://github.com/").trim('/')); cfg.remove("finger"); save() }
+        set(v) { cfg.put("repo", cleanRepo(v)); cfg.remove("finger"); save() }
+
+    /** Accepts owner/name, the repo's address or the web page's address. */
+    fun cleanRepo(v: String): String {
+        val s = v.trim().removePrefix("https://").removePrefix("http://").removePrefix("www.").removePrefix("github.com/")
+            .substringBefore('#').substringBefore('?').trim('/').removeSuffix(".git")
+        val page = Regex("^([^./]+)\\.github\\.io(?:/([^/]+))?$", RegexOption.IGNORE_CASE).find(s) ?: return s
+        val owner = page.groupValues[1]
+        return owner + "/" + page.groupValues[2].ifEmpty { "$owner.github.io" }
+    }
+
     var token: String
         get() = cfg.optString("token", "")
         set(v) { cfg.put("token", v.trim()); save() }
@@ -88,6 +99,27 @@ object WebSync {
 
     /** The page address with the key after '#'. Browsers never send the part after '#' to a server. */
     fun setupLink(): String = pagesUrl() + "#k=" + b64url(key)
+
+    /** The code to type on a device without a camera. Always the same for this phone's key. */
+    val setupCode: String
+        @Synchronized get() {
+            if (cfg.optString("code").isBlank()) { cfg.put("code", SetupCode.create()); cfg.remove("locked"); save() }
+            return cfg.getString("code")
+        }
+
+    /** Made once and kept: stretching the code takes the phone a few seconds. */
+    private fun lockedKey(): ByteArray {
+        val code = setupCode
+        if (!cfg.has("locked")) { cfg.put("locked", b64(SetupCode.lock(key, code))); save() }
+        return Base64.decode(cfg.getString("locked"), Base64.NO_WRAP)
+    }
+
+    /** GitHub's token form, filled in as far as its address allows. */
+    fun tokenUrl(repoText: String): String {
+        val owner = cleanRepo(repoText).substringBefore('/', "")
+        return "https://github.com/settings/personal-access-tokens/new?name=Afterdrive&description=Uploads+encrypted+trips" +
+            "&expires_in=366&contents=write" + (if (owner.isBlank()) "" else "&target_name=" + java.net.URLEncoder.encode(owner, "UTF-8"))
+    }
 
     // ---------------- Crypto ----------------
 
@@ -271,8 +303,9 @@ object WebSync {
         status.value = status.value.copy(running = true, message = "Syncing…")
         return try {
             val b = build(ctx)
+            val locked = lockedKey()
             // Fingerprint of everything that would be uploaded: if unchanged, nothing to do.
-            val finger = hex(sha256(b.indexPlain + b.trips.keys.sorted().joinToString(",").toByteArray()))
+            val finger = hex(sha256(b.indexPlain + b.trips.keys.sorted().joinToString(",").toByteArray() + locked))
             if (!force && finger == cfg.optString("finger")) {
                 setStatus(true, "Up to date · ${b.trips.size} trips"); return true
             }
@@ -280,6 +313,7 @@ object WebSync {
                 val dir = File(ctx.getExternalFilesDir(null), "webtest").apply { deleteRecursively(); mkdirs() }
                 b.trips.forEach { (path, v) -> File(dir, path).apply { parentFile?.mkdirs() }.writeBytes(encrypt(v.second, path)) }
                 File(dir, INDEX_PATH).apply { parentFile?.mkdirs() }.writeBytes(encrypt(b.indexPlain, INDEX_PATH))
+                File(dir, SetupCode.PATH).writeBytes(locked)
                 cfg.put("finger", finger); save()
                 setStatus(true, "Wrote ${b.trips.size} trips to webtest"); return true
             }
@@ -293,17 +327,18 @@ object WebSync {
             if (tree.optBoolean("truncated")) throw Exception("Repo listing too long")
 
             val entries = JSONArray()
-            fun blob(path: String, plain: ByteArray) {
-                val sha = gh.call("POST", "git/blobs", JSONObject().put("encoding", "base64")
-                    .put("content", b64(encrypt(plain, path)))).getString("sha")
+            fun put(path: String, bytes: ByteArray) {
+                val sha = gh.call("POST", "git/blobs", JSONObject().put("encoding", "base64").put("content", b64(bytes))).getString("sha")
                 entries.put(JSONObject().put("path", path).put("mode", "100644").put("type", "blob").put("sha", sha))
             }
+            fun blob(path: String, plain: ByteArray) = put(path, encrypt(plain, path))
             var added = 0; var removed = 0
             b.trips.forEach { (path, v) -> if (path !in remote) { blob(path, v.second); added++ } }
             remote.filter { it.startsWith(TRIP_DIR) && it !in b.trips }.forEach { path ->
                 entries.put(JSONObject().put("path", path).put("mode", "100644").put("type", "blob").put("sha", JSONObject.NULL)); removed++
             }
             blob(INDEX_PATH, b.indexPlain)
+            put(SetupCode.PATH, locked)
             val newTree = gh.call("POST", "git/trees", JSONObject().put("base_tree", baseTree).put("tree", entries)).getString("sha")
             val commit = gh.call("POST", "git/commits", JSONObject().put("message", "Data sync")
                 .put("tree", newTree).put("parents", JSONArray().put(head))).getString("sha")

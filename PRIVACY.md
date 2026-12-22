@@ -22,7 +22,7 @@ Nothing, until you turn one of these on.
 | UK average fuel price | Public price feeds from Asda, Esso, Rontec, Morrisons, Moto and Applegreen | Your IP address. Nothing about your trips |
 | Web app | GitHub, using a repository and token you supply | Encrypted files, their size and upload times, and your GitHub account. Not your trips |
 
-The web app encrypts with AES-256-GCM on the phone. The key only leaves the phone in the setup QR code, so treat that code like a password. The web page always loads its map from OpenStreetMap.
+The web app encrypts with AES-256-GCM on the phone. The key leaves the phone in the setup QR code, and as an uploaded file locked with the 16-character setup code. Treat both codes like a password. The web page always loads its map from OpenStreetMap.
 
 Each service handles your IP address under its own privacy policy.
 
