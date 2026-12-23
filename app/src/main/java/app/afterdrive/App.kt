@@ -24,6 +24,7 @@ class App : Application() {
         val ver = packageManager.getPackageInfo(packageName, 0).let { @Suppress("DEPRECATION") it.versionCode }
         if (Prefs.recalcVersion != ver) Thread {
             try {
+                app.afterdrive.service.TripRecorder.splitOldFillUps()
                 Db.trips().filter { !it.open }.forEach { app.afterdrive.service.TripRecorder.recalculate(it.id) }
                 Prefs.recalcVersion = ver
             } catch (_: Exception) {}

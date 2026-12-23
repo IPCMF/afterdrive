@@ -53,7 +53,9 @@ So far it has only been used on a spare phone left in the car, so reports from m
 4. Plug in the adapter, switch the ignition on, and choose it in **Settings → Connection**.
 5. In **Settings → Background running**, allow the app to run in the background. On Android 10 or later, also choose "Allow all the time" for location if you want routes to keep recording after the phone restarts.
 
-After two full fill-ups with the litres entered, the mpg is corrected to match the pump.
+After two full fill-ups with the litres entered, the mpg is corrected to match the pump. If you reset your car's trip computer at each fill-up, add its miles to the receipt too: it makes up for any driving the app missed.
+
+A trip ends when the car has been off for 10 minutes (you can change this), when you fill up, or when you hold **SAVE** on it. In **Settings → Trips** you can also pick places, such as home, where it always ends as soon as the engine goes off.
 
 ## How it measures fuel
 

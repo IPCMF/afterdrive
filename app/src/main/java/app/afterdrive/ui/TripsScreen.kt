@@ -100,6 +100,14 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
     val list = trips
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val save: () -> Unit = {
+        scope.launch(Dispatchers.Main) {
+            val kept = withContext(Dispatchers.IO) { app.afterdrive.service.ObdService.recorder.saveNow() }
+            android.widget.Toast.makeText(ctx, if (kept) "Trip saved" else "Too short to save", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     BackHandlerCompat(selecting) { selecting = false; chosen.clear() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -130,7 +138,7 @@ fun TripsScreen(onOpen: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
                         if (selecting) Checkbox(t.id in chosen, { c -> if (c) chosen.add(t.id) else chosen.remove(t.id) },
                             colors = CheckboxDefaults.colors(checkedColor = C.red))
                         Box(Modifier.weight(1f)) {
-                            TripCard(t, estimate = !selecting && t.startMs >= lastFillT) {
+                            TripCard(t, estimate = !selecting && t.startMs >= lastFillT, onSave = if (selecting) null else save) {
                                 if (selecting) { if (t.id in chosen) chosen.remove(t.id) else chosen.add(t.id) } else onOpen(t.id)
                             }
                         }
@@ -155,7 +163,7 @@ private fun BackHandlerCompat(enabled: Boolean, onBack: () -> Unit) =
     androidx.activity.compose.BackHandler(enabled, onBack)
 
 @Composable
-private fun TripCard(t: Trip, estimate: Boolean, onClick: () -> Unit) {
+private fun TripCard(t: Trip, estimate: Boolean, onSave: (() -> Unit)?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().raised().clickable(onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -164,14 +172,12 @@ private fun TripCard(t: Trip, estimate: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Fmt.date(t.startMs), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                if (t.open) {
-                    Spacer(Modifier.width(8.dp))
-                    Text("REC", color = androidx.compose.ui.graphics.Color.Black, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(C.red).padding(horizontal = 6.dp, vertical = 1.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(Fmt.date(t.startMs), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("${Fmt.dur(t.durationMs)} · ${Fmt.miles(t.miles)} mi", color = C.dim, fontSize = 13.sp)
                 }
+                if (t.open && onSave != null) SaveTripButton(onConfirm = onSave)
             }
-            Text("${Fmt.dur(t.durationMs)} · ${Fmt.miles(t.miles)} mi", color = C.dim, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
                 val mpg = t.avgMpg()
@@ -278,7 +284,7 @@ fun DayDetailScreen(day: Long, onBack: () -> Unit, onOpenTrip: (Long) -> Unit) {
             Text("Trips", color = C.dim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                d.trips.forEach { t -> TripCard(t, estimate = false) { onOpenTrip(t.id) } }
+                d.trips.forEach { t -> TripCard(t, estimate = false, onSave = null) { onOpenTrip(t.id) } }
             }
         }
     }

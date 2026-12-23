@@ -1,6 +1,7 @@
 package app.afterdrive.ui
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -231,6 +232,25 @@ fun HoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = 
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = when { !enabled -> C.muted; p > 0f -> C.text; else -> Color(0xFFF0787C) }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Finishes the trip being recorded: a blinking red dot on a dark button that fills green while held. */
+@Composable
+fun SaveTripButton(modifier: Modifier = Modifier, onConfirm: () -> Unit) {
+    val ctx = LocalContext.current
+    var p by remember { mutableFloatStateOf(0f) }
+    val blink by androidx.compose.animation.core.rememberInfiniteTransition(label = "rec").animateFloat(1f, 0.15f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "dot")
+    // 48 dp to touch, slimmer to look at.
+    Box(modifier.holdToConfirm("Hold to save trip", true, HOLD_MS, { android.widget.Toast.makeText(ctx, "Hold to save the trip", android.widget.Toast.LENGTH_SHORT).show() }, { p = it }, onConfirm)
+        .defaultMinSize(minHeight = 48.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.raised(PILL, if (p > 0f) 1.dp else 4.dp, Color(0xFF111112), Color(0xFF0A0A0B))
+            .drawBehind { drawRect(Brush.horizontalGradient(GREEN_FILL), size = Size(size.width * p, size.height)) }
+            .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).drawBehind { drawCircle(C.red, alpha = blink) })
+            Text("SAVE", color = C.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+        }
     }
 }
 

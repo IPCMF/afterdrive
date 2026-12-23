@@ -5,7 +5,8 @@ Afterdrive has no servers. The developers receive no data from the app: no accou
 ## What is stored on your phone
 
 - **Trips:** times, GPS route, speed, engine readings, fuel use and cost.
-- **Fill-ups** you enter, your car's details, and your settings.
+- **Fill-ups and receipts** you enter, your car's details, and your settings.
+- **Places where trips always end**, such as home, only if you add them. These are never uploaded.
 - **The Bluetooth name and address** of the adapter you chose, so the app can reconnect.
 - **Your GitHub token and encryption key**, only if you set up the web app.
 - **Debug recordings**, only if you start one in Developer tools.

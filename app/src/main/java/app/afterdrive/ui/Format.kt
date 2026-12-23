@@ -78,7 +78,7 @@ fun loadFuelSummary(period: Period = Period.SINCE_FILL): FuelSummary {
     val pct = Prefs.lastFuelPct.toDouble().takeIf { it >= 0 }
     // Tank senders often aren't linear (the needle sits high, then falls fast below half), so once
     // a full fill-up is logged, count litres used since then instead of trusting the gauge percentage.
-    val lastFull = Db.refuels().firstOrNull { it.full && !it.pending }
+    val lastFull = Db.refuels().firstOrNull { it.full }
     val usedSinceFull = lastFull?.let { (Prefs.totalRawFuelL - it.totalRawAt) * f }
     val left = when {
         usedSinceFull != null -> (tank - usedSinceFull).coerceAtLeast(0.0)

@@ -69,7 +69,6 @@ sealed class DiagRequest(val result: CompletableDeferred<Result<List<String>>> =
 class ObdService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val poke = Channel<Unit>(Channel.CONFLATED)
-    private val recorder = TripRecorder()
     @Volatile private var lat = 0.0
     @Volatile private var lon = 0.0
     @Volatile private var gpsAcc = 0f
@@ -181,7 +180,9 @@ class ObdService : Service() {
                 if (forceNow) {
                     // Straight to connecting.
                 } else if (Prefs.deviceIsBle) {
-                    val seen = BleWatcher.waitForAdvert(this, addr!!, poke) { recorder.checkGrace(System.currentTimeMillis()) }
+                    val seen = BleWatcher.waitForAdvert(this, addr!!, poke,
+                        // Listen harder on charge, or for an hour after a stop, so a restart is noticed within seconds.
+                        eager = { charging() || System.currentTimeMillis() - lastDriveMs < 60 * 60_000L }) { recorder.checkGrace(System.currentTimeMillis()) }
                     if (!seen) waitPoke(CLASSIC_PARKED_RETRY_MS)
                     else {
                         DebugLog.add("Adapter awake (advertising) — checking engine")
@@ -216,7 +217,11 @@ class ObdService : Service() {
                     // Couldn't connect. If we've failed for a while the adapter is asleep: park.
                     failures++
                     // It was awake moments ago: listen again soon rather than backing off for minutes.
-                    if (parked) { parkedAt = System.currentTimeMillis() - parkQuietMs() + 20_000; continue }
+                    if (parked) {
+                        wakeFails++
+                        parkedAt = System.currentTimeMillis() - parkQuietMs() + (if (wakeFails <= 4) 3_000 else 60_000)
+                        continue
+                    }
                     else if (failures >= 3) park("adapter not answering")
                     else waitPoke(if (Db.openTrip() != null) 4_000 else 8_000)
                 }
@@ -250,6 +255,10 @@ class ObdService : Service() {
     @Volatile private var parked = false
     private var parkedAt = 0L
     private var failures = 0
+    /** Times in a row the adapter was heard but not reached. */
+    private var wakeFails = 0
+    @Volatile private var lastDriveMs = 0L
+    private fun charging() = getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
 
     private var parkCount = 0
     private fun pct(v: Double) = String.format(java.util.Locale.UK, "%.0f", v) + "%"
@@ -258,6 +267,23 @@ class ObdService : Service() {
     private fun park(why: String) {
         if (!parked) DebugLog.add("Parked ($why): letting the adapter sleep")
         parked = true; parkedAt = System.currentTimeMillis(); failures = 0; parkCount++
+    }
+
+    /**
+     * Stays connected with the engine off and watches the battery voltage, which jumps when the engine starts.
+     * Only asks the car itself once that happens, so its electronics can go to sleep meanwhile.
+     */
+    private suspend fun waitForEngine(elm: Elm327, ms: Long, restV: Double?): Boolean {
+        val until = SystemClock.elapsedRealtime() + ms
+        if (!charging()) stopLocation()
+        status(ConnStatus.ADAPTER_ONLY, "Engine off, waiting a few minutes for a restart")
+        while (SystemClock.elapsedRealtime() < until) {
+            drainDiag(elm)
+            delay(3000)
+            val v = elm.voltage()
+            if ((v == null || v >= ENGINE_RUNNING_V || (restV != null && v >= restV + 0.6)) && elm.ecuAwake()) return true
+        }
+        return false
     }
 
     private suspend fun waitPoke(ms: Long) { withTimeoutOrNull(ms) { poke.receive() } }
@@ -285,6 +311,9 @@ class ObdService : Service() {
                     DebugLog.add("Low car battery warning: %.1f V".format(v))
                 }
                 if (v == null || v < ENGINE_RUNNING_V || tries >= 8) {
+                    // Reconnected in the middle of a short stop: keep the link until the trip would end anyway.
+                    val left = Db.openTrip()?.let { Prefs.graceMinutes * 60_000L - (System.currentTimeMillis() - it.lastActiveMs) } ?: 0L
+                    if (left > 0 && waitForEngine(elm, left, v)) break
                     DebugLog.add("No engine (battery ${v ?: "?"} V): sending adapter to sleep")
                     sleepAdapter(elm)
                     return SessionEnd.ENGINE_OFF
@@ -292,7 +321,7 @@ class ObdService : Service() {
             }
             delay(3000)
         }
-        parked = false; failures = 0; parkCount = 0
+        parked = false; failures = 0; parkCount = 0; wakeFails = 0
         elm.readSupported()
         Prefs.supportedPids = elm.supported.sorted().joinToString(",") { "%02X".format(it) }
         Prefs.protocol = elm.protocolName()
@@ -331,7 +360,8 @@ class ObdService : Service() {
         var coldHardSince = 0L
         var lastChime = 0L
         val fuelReadings = ArrayList<Double>()
-        var refuelChecked = false
+        // Set again after every stop, so a fill-up is noticed whether or not the adapter stayed connected.
+        var watch: FuelWatch? = FuelWatch(Prefs.lastFuelPct.toDouble(), System.currentTimeMillis())
         var engineOffSince = 0L
         var lastNotif = 0L
         // Rolling 3-second window for the instant mpg reading: (elapsed ms, km, raw litres)
@@ -345,14 +375,16 @@ class ObdService : Service() {
             if (rpm == null) {
                 if (++noRpm >= 5) {
                     DebugLog.add("ECU stopped answering (ignition off)")
-                    recorder.pause()
+                    val home = recorder.engineOff(lat, lon)
+                    lastDriveMs = System.currentTimeMillis()
                     status(ConnStatus.ADAPTER_ONLY, "Engine off")
                     LiveBus.update { it.copy(rpm = 0.0, speedKmh = 0.0, instMpg = 0.0, coasting = false) }
-                    // Stay briefly in case of a quick restart (stall, petrol station), then let it sleep.
+                    // Stay in case of a quick restart (stall, petrol station), then let it sleep.
                     val offAt = SystemClock.elapsedRealtime()
                     val until = offAt + LINGER_MS
                     var back = false
                     var restRead = false
+                    var restV: Double? = null
                     while (SystemClock.elapsedRealtime() < until) {
                         drainDiag(elm)
                         delay(5000)
@@ -361,12 +393,19 @@ class ObdService : Service() {
                         if (!restRead && SystemClock.elapsedRealtime() - offAt >= 60_000) {
                             restRead = true
                             val v = elm.voltage()
+                            restV = v
                             val id = lastTripId
                             if (v != null && id != null) { Db.setRestVolts(id, v); DebugLog.add("Battery after switch-off: $v V") }
                         }
                     }
+                    // Asleep, the adapter can take minutes to notice the engine again and the start of the next leg is lost.
+                    // So stay connected until the trip would end anyway, unless it already has.
+                    if (!back && !home) back = waitForEngine(elm, (Prefs.graceMinutes * 60_000L).coerceAtMost(MAX_WAIT_MS) - LINGER_MS, restV)
                     if (!back) { sleepAdapter(elm); return SessionEnd.ENGINE_OFF }
-                    DebugLog.add("Engine back on within ${LINGER_MS / 60000} min")
+                    DebugLog.add("Engine back on after ${(SystemClock.elapsedRealtime() - offAt) / 1000} s")
+                    startLocation()
+                    fuelReadings.clear(); fuelPct = null; window.clear()
+                    watch = FuelWatch(Prefs.lastFuelPct.toDouble(), System.currentTimeMillis())
                     status(ConnStatus.LIVE, "Connected")
                     noRpm = 0; last = SystemClock.elapsedRealtime()
                     continue
@@ -403,7 +442,7 @@ class ObdService : Service() {
             // Battery: charging voltage while running, every ~20 polls (one ATRV is cheap).
             var voltsNow = 0.0
             if (cycle % 20 == 10) elm.voltage()?.let { voltsNow = it }
-            if (fuelSupported && (cycle % 15 == 0 || fuelReadings.size < 3)) {
+            if (fuelSupported && (cycle % (if (watch != null) 4 else 15) == 0 || fuelReadings.size < 3)) {
                 elm.query(Pid.FUEL_LEVEL)?.let { Pid.decode(Pid.FUEL_LEVEL, it) }?.let { v ->
                     fuelRaw = v
                     fuelReadings += v
@@ -428,22 +467,6 @@ class ObdService : Service() {
             val w0 = window.first()
             val inst = FuelModel.instantMpg(sessKm - w0.second, (sessRaw - w0.third) * Prefs.fuelFactor, speed)
 
-            // --- Refuel detection: fuel level jumped since the car was last on. ---
-            if (!refuelChecked && fuelReadings.size >= 3) {
-                refuelChecked = true
-                val prev = Prefs.lastFuelPct
-                val nowPct = fuelPct!!
-                val jumped = prev >= 0 && nowPct - prev >= 15.0
-                val prevText = if (prev >= 0) pct(prev.toDouble()) else "none"
-                val readings = fuelReadings.joinToString { pct(it) }
-                DebugLog.add("Fuel level check: last stored $prevText, now ${pct(nowPct)} (readings $readings) → " +
-                    if (jumped) "REFUEL DETECTED" else "no refuel")
-                if (jumped) onRefuelDetected()
-            }
-            if (refuelChecked && fuelPct != null) {
-                Prefs.lastFuelPct = fuelPct!!.toFloat(); Prefs.lastFuelPctTime = now
-            }
-
             // --- Trip handling ---
             if (rpm > 300) {
                 engineOffSince = 0
@@ -451,12 +474,24 @@ class ObdService : Service() {
             } else {
                 if (engineOffSince == 0L) engineOffSince = now
                 // Ignition on but engine off for a while: stop the clock, the grace period starts.
-                if (now - engineOffSince > 30_000 && recorder.trip != null) recorder.pause()
+                if (now - engineOffSince > 30_000 && recorder.trip != null) recorder.engineOff(lat, lon)
                 recorder.checkGrace(now)
             }
             recorder.add(now, dt, speed, rpm, coolant, rawLps, inst, lat, lon, fuelPct, map ?: 0.0, fuelStatus, lambda, load, coasting,
                 iat, maf, if (fuelStatus == 2) trimPct else 0.0, voltsNow)
             recorder.trip?.let { lastTripId = it.id }
+            // --- Refuel detection: fuel level jumped while the engine was off. After the trip handling, so there is a trip to split. ---
+            watch?.let { w ->
+                val r = w.check(now, fuelReadings)
+                if (r == FuelWatch.Result.WAIT) return@let
+                watch = null
+                val filled = r == FuelWatch.Result.FILLED
+                DebugLog.add("Fuel level: ${if (w.before >= 0) pct(w.before) else "unknown"} before the stop, now ${pct(fuelPct ?: 0.0)}" + if (filled) ". Filled up" else "")
+                if (filled) onRefuelDetected(w.startMs)
+            }
+            if (watch == null && fuelPct != null) {
+                Prefs.lastFuelPct = fuelPct!!.toFloat(); Prefs.lastFuelPctTime = now
+            }
             DebugRecorder.log("CYCLE", "rpm=$rpm speed=$speed map=$map maf=$maf rate=$rate iat=$iat coolant=$coolant fuelStatus=$fuelStatus " +
                 "lambda=$lambda trim=$trimPct load=$load fuelRaw=$fuelRaw fuelPct=$fuelPct rawLps=$rawLps inst=$inst coasting=$coasting " +
                 "dt=$dt lat=$lat lon=$lon gpsAcc=$gpsAcc trip=${recorder.trip?.id} tripKm=${recorder.trip?.distKm} tripRaw=${recorder.trip?.rawFuelL}")
@@ -532,16 +567,15 @@ class ObdService : Service() {
         return SessionEnd.FAILED
     }
 
-    private fun onRefuelDetected() {
+    private fun onRefuelDetected(restartMs: Long) {
+        val (raw, km) = recorder.splitAtFillUp(restartMs)
         val last = Db.lastRefuel()
-        if (last != null && System.currentTimeMillis() - last.t < 45 * 60_000L) {
-            DebugLog.add("Refuel already logged manually in the last 45 min, not adding another")
+        if (last != null && System.currentTimeMillis() - last.t < TripRecorder.SAME_FILL_MS) {
+            DebugLog.add("Fill-up already logged, not adding another")
             return
         }
-        val wasFirst = last == null
-        Db.addRefuel(pending = true)
-        if (wasFirst) DebugLog.add("First fill-up stored as baseline (no litres needed)")
-        else alert(1, "Refuel detected", "Tap to enter the litres and price per litre. It calibrates MPG and the real trip costs.", openRefuel = true)
+        Db.addRefuel(pending = true, t = restartMs - 1000, rawAfter = raw, kmAfter = km)
+        alert(1, "Filled up?", "Tap to save the receipt: litres, cost and miles. It makes mpg and trip costs accurate.", openRefuel = true)
     }
 
     private suspend fun drainDiag(elm: Elm327?) {
@@ -651,12 +685,16 @@ class ObdService : Service() {
 
     companion object {
         const val NOTIF_ID = 1
+        /** Shared with the screens, so a trip can be saved or a fill-up logged at any time. */
+        val recorder = TripRecorder()
         const val HOT_C = 110.0
         const val WARM_C = 75.0
         const val CHIME_COOLDOWN_MS = 3 * 60_000L
-        const val ENGINE_RUNNING_V = 13.2
+        /** Some adapters read up to a volt low, so this is well under a normal 14 V charge. */
+        const val ENGINE_RUNNING_V = 12.9
         const val LOW_BATTERY_V = 12.0
         const val LINGER_MS = 2 * 60_000L
+        const val MAX_WAIT_MS = 15 * 60_000L
         const val PARK_QUIET_MS = 90_000L
         const val CLASSIC_PARKED_RETRY_MS = 60_000L
         @Volatile var running = false

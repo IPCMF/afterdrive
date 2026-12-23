@@ -2,6 +2,7 @@ package app.afterdrive.service
 
 import app.afterdrive.data.Db
 import app.afterdrive.data.DebugLog
+import app.afterdrive.data.Places
 import app.afterdrive.data.Prefs
 import app.afterdrive.data.Sample
 import app.afterdrive.data.Trip
@@ -22,6 +23,7 @@ class TripRecorder {
     private val graceMs get() = Prefs.graceMinutes * 60_000L
 
     /** Engine is running: resume the open trip if it's recent, otherwise start a new one. */
+    @Synchronized
     fun ensureTrip(now: Long, voltage: Double?, fuelPct: Double?): Trip {
         trip?.let { return it }
         val open = Db.openTrip()
@@ -41,6 +43,7 @@ class TripRecorder {
     }
 
     /** Adds one polling step's worth of driving. */
+    @Synchronized
     fun add(now: Long, dtSec: Double, speedKmh: Double, rpm: Double, coolant: Double?,
             rawLps: Double, instMpg: Double, lat: Double, lon: Double, fuelPct: Double?,
             mapKpa: Double = 0.0, fuelStatus: Int? = null, lambda: Double? = null, load: Double? = null, coasting: Boolean = false,
@@ -73,20 +76,79 @@ class TripRecorder {
     fun avgMpg(): Double = trip?.let { Units.mpg(it.distKm, it.rawFuelL * Prefs.fuelFactor) } ?: 0.0
 
     /** Connection to the car lost — keep the trip open, just save it. */
+    @Synchronized
     fun pause() {
         trip?.let { Db.updateTrip(tripId, it) }
         trip = null
     }
 
     /** Called periodically while disconnected: closes the open trip once the grace period passes. */
+    @Synchronized
     fun checkGrace(now: Long) {
         if (trip != null) return
         val open = Db.openTrip() ?: return
         if (now - open.lastActiveMs > graceMs) finalize(open)
     }
 
-    private fun finalize(t: Trip) {
-        if (t.miles < Prefs.minTripMiles) { Db.deleteTrip(t.id); return }
+    /** The user tapped Save: finish the trip now, even a short one. False if there was nothing worth keeping. */
+    @Synchronized
+    fun saveNow(): Boolean = end(minMiles = 0.05f)
+
+    private fun end(minMiles: Float = Prefs.minTripMiles): Boolean {
+        val t = trip ?: Db.openTrip() ?: return false
+        trip = null
+        return finalize(t, minMiles)
+    }
+
+    /** Engine switched off. At one of the user's places the trip ends here; anywhere else the grace period starts. */
+    @Synchronized
+    fun engineOff(lat: Double, lon: Double): Boolean {
+        pause()
+        val place = Places.at(lat, lon) ?: return false
+        if (Db.openTrip() == null) return true
+        end()
+        DebugLog.add("Trip ended: engine off at ${place.name}")
+        return true
+    }
+
+    /**
+     * The tank was filled just before the engine restarted at [restartMs]: the trip ends at the pump and the driving
+     * since is a new one. Returns the fuel and distance recorded since the restart.
+     */
+    @Synchronized
+    fun splitAtFillUp(restartMs: Long): Pair<Double, Double> {
+        val live = trip
+        val t = live ?: Db.openTrip() ?: return 0.0 to 0.0
+        if (t.startMs >= restartMs) return t.rawFuelL to t.distKm
+        Db.updateTrip(t.id, t)
+        val newId = Db.splitTrip(t.id, restartMs)
+        if (newId == null) { end(); return 0.0 to 0.0 }
+        Db.trip(t.id)?.let { finalize(it) }
+        val tail = Db.trip(newId)!!
+        if (live != null) { trip = tail; tripId = newId }
+        DebugLog.add("Fill-up: trip ended at the pump, new one started")
+        return tail.rawFuelL to tail.distKm
+    }
+
+    /**
+     * "I just filled up" was tapped. With the engine off this is the pump. With it running, the fill-up was at the
+     * last stop of a minute and a half or more, if there was one in the past 45 minutes.
+     */
+    @Synchronized
+    fun logFillUp(now: Long): Long {
+        val recent = Db.lastRefuel()?.takeIf { now - it.t < SAME_FILL_MS }
+        if (recent != null) { Db.reopenRefuel(recent.id); return recent.id }
+        val t = trip ?: run { end(); return Db.addRefuel(pending = true, t = now) }
+        Db.updateTrip(t.id, t)
+        val s = Db.samples(t.id)
+        val i = (s.size - 1 downTo 1).firstOrNull { s[it].t - s[it - 1].t >= 90_000 }?.takeIf { now - s[it].t < SAME_FILL_MS }
+        if (i == null) { end(); return Db.addRefuel(pending = true, t = now) }
+        val (raw, km) = splitAtFillUp(s[i].t)
+        return Db.addRefuel(pending = true, t = s[i].t - 1000, rawAfter = raw, kmAfter = km)
+    }
+
+    private fun finalize(t: Trip, minMiles: Float = Prefs.minTripMiles): Boolean {
+        if (t.miles < minMiles) { Db.deleteTrip(t.id); return false }
         bridgeFromPrevious(t, addMissing = true)
         val s = Db.samples(t.id)
         val (best, worst) = TripStats.bestWorstMpg(s, Prefs.fuelFactor)
@@ -99,9 +161,19 @@ class TripRecorder {
         Thread { runCatching { app.afterdrive.data.Car.learnGears() } }.start()
         app.afterdrive.widget.FuelWidget.update(Db.appCtx)
         app.afterdrive.widget.MonthlySummary.check(Db.appCtx)
+        return true
     }
 
     companion object {
+        /** A fill-up noticed within this long of a logged one is the same fill-up. */
+        const val SAME_FILL_MS = 45 * 60_000L
+
+        /** Splits finished trips that ran on through a fill-up, so older ones match how it works now. */
+        fun splitOldFillUps(): Int = Db.tripsAcrossFillUps().count { (id, at) ->
+            val newId = Db.splitTrip(id, at) ?: return@count false
+            recalculate(id); recalculate(newId); true
+        }
+
         /** Re-runs every per-trip statistic from the stored samples with the current rules and calibration. */
         fun recalculate(id: Long): Boolean {
             val t = Db.trip(id) ?: return false

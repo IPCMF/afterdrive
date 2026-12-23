@@ -31,6 +31,11 @@ object Prefs {
         get() = sp.getFloat("min_trip_mi", 0.2f)
         set(v) = sp.edit().putFloat("min_trip_mi", v).apply()
 
+    /** Places where the engine going off always ends the trip (see Places). */
+    var endPlaces: String
+        get() = sp.getString("end_places", "[]") ?: "[]"
+        set(v) = sp.edit().putString("end_places", v).apply()
+
     // --- Fuel / calibration ---
     var tankLitres: Float
         get() = sp.getFloat("tank_l", 35f)

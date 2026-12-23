@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (23 December 2026)
+
+- Trips: hold **SAVE** on the trip being recorded to finish it at any time.
+- Trips: a trip now ends at the pump when you fill up, and a new one starts when you drive off. Older trips that ran on through a logged fill-up are split too.
+- Trips: choose places such as home where switching the engine off always ends the trip.
+- Receipts: each fill-up keeps its litres, total cost and, optionally, the miles on the car's trip computer. If the app missed some driving, those miles are allowed for when it calibrates mpg.
+- Fixed the start of a drive being missed after a short stop. The app now stays connected until the trip would end anyway, instead of putting the adapter to sleep after two minutes, and it looks for the adapter more often after a drive.
+
 ## 0.3.0 (22 December 2026)
 
 - Web app: set up a computer by typing a 16-character code from the phone. The QR code is still there as a second option.

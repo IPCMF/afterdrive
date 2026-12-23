@@ -201,6 +201,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
             Text("Discard trips shorter than %.1f mi".format(minMi), color = C.text, fontSize = 13.sp)
             Slider(minMi, { minMi = it }, valueRange = 0f..2f, steps = 19, onValueChangeFinished = { Prefs.minTripMiles = minMi })
         }
+        if (page == "trips") EndPlacesCard()
 
         // ---------------- Fuel & calibration
         if (page == "fuel") Section("Fuel price & calibration") {
@@ -234,7 +235,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     scope.launch {
-                        withContext(Dispatchers.IO) { Db.addRefuel(pending = true) }
+                        withContext(Dispatchers.IO) { ObdService.recorder.logFillUp(System.currentTimeMillis()) }
                         onRefuelAdded()
                     }
                 }) { Text("I just filled up") }
@@ -243,26 +244,9 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                 HoldButton("Hold to reset calibration") { Db.resetCalibration(); tick++ }
                 Text("Resetting goes back to ×1.000 and past fill-ups stop counting. Trips and fill-up history stay.", color = C.dim, fontSize = 12.sp)
             }
-            refuels.take(8).forEach { r ->
-                Text(
-                    buildString {
-                        append(Fmt.dateShort(r.t)).append(": ")
-                        when {
-                            r.baseline -> append("baseline (first fill-up)")
-                            r.pending -> append("waiting for litres")
-                            r.litres == null -> append("skipped")
-                            else -> {
-                                append("%.2f L".format(r.litres))
-                                r.pricePpl?.let { append(" @ %.1fp = %s".format(it, Fmt.money(r.litres * it / 100))) }
-                                r.rawSince?.let { append(" · est. was %.2f L".format(it * Prefs.fuelFactor)) }
-                            }
-                        }
-                    },
-                    color = C.dim, fontSize = 12.sp,
-                    modifier = Modifier.clickable { if (r.pending) onRefuelAdded() },
-                )
-            }
+            Text("Tap this at the pump, or let the app notice. Your trip ends there and a new one starts when you drive off.", color = C.dim, fontSize = 12.sp)
         }
+        if (page == "fuel") Receipts(refuels)
 
         // ---------------- Warnings
         if (page == "warnings") Section("Warnings & chimes") {
@@ -270,7 +254,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                 "• One loud chime if you rev over ${"%,.0f".format(app.afterdrive.data.TripStats.COLD_RPM)} rpm (or floor it) while cold — at most every 3 min\n" +
                 "• Notification if coolant hits ${ObdService.HOT_C.toInt()}°C\n" +
                 "• Notification when fuel drops to ~12% (if the car reports fuel level)\n" +
-                "• Refuel detected → asks for litres & price", color = C.dim, fontSize = 13.sp)
+                "• Fill-up detected (if the car reports fuel level): ends the trip at the pump and asks for the receipt", color = C.dim, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { app.afterdrive.service.Chime.play(ctx) }) { Text("Cold") }
                 OutlinedButton(onClick = { app.afterdrive.service.Chime.play(ctx, app.afterdrive.service.Chime.Sound.DOOR) }) { Text("Door") }
@@ -350,6 +334,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
                                             java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.UK).format(java.util.Date()) + ".db")
                                         Db.restoreFrom(f, safety); DebugRecorder.makeVisible(ctx, safety); f.delete()
                                         app.afterdrive.data.Car.learnGears()
+                                        app.afterdrive.service.TripRecorder.splitOldFillUps()
                                         val n = Db.trips().filter { !it.open }.count { app.afterdrive.service.TripRecorder.recalculate(it.id) }
                                         "Restored $n trips"
                                     } catch (e: Exception) { "Restore failed: ${e.message}" }
@@ -395,7 +380,7 @@ fun SettingsScreen(onRefuelAdded: () -> Unit) {
             Text("Log", color = C.text, fontWeight = FontWeight.SemiBold)
             Column(Modifier.fillMaxWidth().inset().padding(10.dp)) {
                 if (log.isEmpty()) Text("Nothing yet", color = C.dim, fontSize = 11.sp)
-                log.take(20).forEach { Text(it, color = C.dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
+                log.forEach { Text(it, color = C.dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {

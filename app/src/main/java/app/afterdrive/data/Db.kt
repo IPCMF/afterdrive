@@ -74,6 +74,8 @@ data class Refuel(
     val rawSince: Double?,
     val pending: Boolean,
     val baseline: Boolean,
+    /** Miles on the car's own trip computer for this tank, if entered. */
+    val dashMiles: Double? = null,
 )
 
 object Units {
@@ -119,7 +121,7 @@ object Db {
         changed()
     }
 
-    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "afterdrive.db", null, 4) {
+    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "afterdrive.db", null, 5) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """CREATE TABLE trips(id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER, end_ms INTEGER,
@@ -139,7 +141,7 @@ object Db {
             db.execSQL(
                 """CREATE TABLE refuels(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, litres REAL,
                 price_ppl REAL, full INTEGER, total_raw_at REAL, total_km_at REAL, raw_since REAL,
-                pending INTEGER, baseline INTEGER)"""
+                pending INTEGER, baseline INTEGER, dash_miles REAL)"""
             )
         }
 
@@ -158,6 +160,7 @@ object Db {
                 db.execSQL("ALTER TABLE samples ADD COLUMN volts REAL DEFAULT 0")
                 db.execSQL("ALTER TABLE trips ADD COLUMN rest_volts REAL DEFAULT 0")
             }
+            if (oldVersion < 5) db.execSQL("ALTER TABLE refuels ADD COLUMN dash_miles REAL")
         }
     }
 
@@ -342,6 +345,54 @@ object Db {
             }
         }
 
+    // ---------------- Splitting ----------------
+
+    /**
+     * Cuts a trip in two at [atMs]: this trip keeps everything before, a new one gets the rest. Distance and fuel are
+     * shared out, never lost. Returns the new trip's id, or null if there is nothing on one side of the cut.
+     */
+    fun splitTrip(id: Long, atMs: Long): Long? {
+        val t = trip(id) ?: return null
+        val s = samples(id)
+        val k = s.indexOfFirst { it.t >= atMs }
+        if (k <= 0) return null
+        val cut = s[k - 1]; val last = s.last()
+        // A finished trip can hold distance added for a late start, which isn't in its samples: that belongs to the first part.
+        val addKm = if (t.open) 0.0 else (t.distKm - last.distKm).coerceAtLeast(0.0)
+        val addRaw = if (t.open) 0.0 else (t.rawFuelL - last.rawFuelL).coerceAtLeast(0.0)
+        var idle = 0.0; var drive = 0.0
+        for (i in 1 until k) {
+            val dt = ((s[i].t - s[i - 1].t) / 1000.0).coerceIn(0.0, 5.0)
+            if (s[i].rpm > 300) { if (s[i].speedKmh < 2) idle += dt else drive += dt }
+        }
+        val a = s.subList(0, k); val b = s.subList(k, s.size)
+        val head = t.copy(endMs = cut.t, lastActiveMs = cut.t, distKm = cut.distKm + addKm, rawFuelL = cut.rawFuelL + addRaw,
+            maxCoolant = a.maxOf { it.coolant }, maxRpm = a.maxOf { it.rpm }, idleSec = idle, driveSec = drive, fuelPctEnd = -1.0)
+        val tail = t.copy(startMs = b.first().t, distKm = t.distKm - head.distKm, rawFuelL = t.rawFuelL - head.rawFuelL,
+            maxCoolant = b.maxOf { it.coolant }, maxRpm = b.maxOf { it.rpm }, idleSec = (t.idleSec - idle).coerceAtLeast(0.0),
+            driveSec = (t.driveSec - drive).coerceAtLeast(0.0), fuelPctStart = t.fuelPctEnd)
+        val w = db
+        w.beginTransaction()
+        try {
+            val newId = w.insertOrThrow("trips", null, tail.values())
+            w.update("trips", head.values(), "id=?", arrayOf(id.toString()))
+            w.execSQL("UPDATE samples SET trip_id=?, dist_km=dist_km-?, raw_fuel=raw_fuel-? WHERE trip_id=? AND t>=?",
+                arrayOf<Any>(newId, cut.distKm, cut.rawFuelL, id, b.first().t))
+            // The battery reading after a finished trip was taken at its very end.
+            if (!t.open) { setRestVolts(newId, restVolts(id)); setRestVolts(id, 0.0) }
+            w.setTransactionSuccessful()
+            return newId
+        } finally { w.endTransaction(); changed() }
+    }
+
+    /** Finished trips that carried on through a logged fill-up, as earlier versions recorded them: (trip, restart time). */
+    fun tripsAcrossFillUps(): List<Pair<Long, Long>> = refuels().mapNotNull { r ->
+        val t = trips().firstOrNull { !it.open && it.startMs < r.t && it.endMs > r.t } ?: return@mapNotNull null
+        val s = samples(t.id)
+        val i = (1 until s.size).firstOrNull { s[it].t - s[it - 1].t >= 90_000 && r.t in (s[it - 1].t - 5_000)..(s[it].t + 60_000) }
+        i?.let { t.id to s[it].t }
+    }
+
     // ---------------- Refuels & calibration ----------------
 
     private fun Cursor.refuel() = Refuel(
@@ -351,9 +402,10 @@ object Db {
         full = getInt(4) == 1, totalRawAt = getDouble(5), totalKmAt = getDouble(6),
         rawSince = if (isNull(7)) null else getDouble(7),
         pending = getInt(8) == 1, baseline = getInt(9) == 1,
+        dashMiles = if (isNull(10)) null else getDouble(10),
     )
 
-    private const val REFUEL_COLS = "id, t, litres, price_ppl, full, total_raw_at, total_km_at, raw_since, pending, baseline"
+    private const val REFUEL_COLS = "id, t, litres, price_ppl, full, total_raw_at, total_km_at, raw_since, pending, baseline, dash_miles"
 
     fun refuels(): List<Refuel> =
         db.rawQuery("SELECT $REFUEL_COLS FROM refuels ORDER BY t DESC", null).use {
@@ -364,25 +416,56 @@ object Db {
     fun pendingRefuel(): Refuel? = refuels().firstOrNull { it.pending }
 
     /**
-     * Record that the tank was just filled. The very first fill-up is only a baseline
-     * (we don't know how full the tank was before the app existed), so it never asks for litres.
+     * Record that the tank was filled. The very first fill-up can't calibrate anything (we don't know how full the
+     * tank was before the app existed), but it is where the first measured tank starts.
+     * [rawAfter] and [kmAfter]: fuel and distance already recorded since the fill-up, when it is noticed late.
      */
-    fun addRefuel(pending: Boolean): Long {
+    fun addRefuel(pending: Boolean, t: Long = System.currentTimeMillis(), rawAfter: Double = 0.0, kmAfter: Double = 0.0): Long {
         val baseline = refuels().isEmpty()
         val id = db.insert("refuels", null, ContentValues().apply {
-            put("t", System.currentTimeMillis())
+            put("t", t)
             put("full", 1)
-            put("total_raw_at", Prefs.totalRawFuelL)
-            put("total_km_at", Prefs.totalKm)
-            put("pending", if (pending && !baseline) 1 else 0)
+            put("total_raw_at", Prefs.totalRawFuelL - rawAfter)
+            put("total_km_at", Prefs.totalKm - kmAfter)
+            put("pending", if (pending) 1 else 0)
             put("baseline", if (baseline) 1 else 0)
         })
         changed()
         return id
     }
 
-    /** User answered "how many litres?" for a fill-up. Re-learns the calibration factor. */
-    fun completeRefuel(id: Long, litres: Double?, pricePpl: Double?, full: Boolean) {
+    /** Ask about this fill-up again. */
+    fun reopenRefuel(id: Long) {
+        db.update("refuels", ContentValues().apply { put("pending", 1) }, "id=?", arrayOf(id.toString())); changed()
+    }
+
+    /** Miles the app recorded on the tank that ended with [r], or null for the first fill-up. */
+    fun tankMiles(r: Refuel, all: List<Refuel> = refuels()): Double? {
+        val prev = all.filter { it.t < r.t }.maxByOrNull { it.t } ?: return null
+        return (r.totalKmAt - prev.totalKmAt) * Units.MI_PER_KM
+    }
+
+    /** True mpg of the tank that ended with [r], from the pump. Needs a full tank at both ends. */
+    fun tankMpg(r: Refuel, all: List<Refuel> = refuels()): Double? {
+        val prev = all.filter { it.t < r.t }.maxByOrNull { it.t } ?: return null
+        val l = r.litres ?: return null
+        val mi = r.dashMiles ?: tankMiles(r, all) ?: return null
+        return if (prev.full && r.full && l > 1 && mi >= 20) mi / (l / Units.L_PER_UK_GAL) else null
+    }
+
+    /**
+     * Estimated fuel for a tank, allowing for driving the app missed: if the trip computer shows noticeably more
+     * miles than were recorded, the missing ones are assumed to have used fuel at the same rate.
+     * Null when they are too far apart to trust.
+     */
+    fun rawForTank(raw: Double, appMiles: Double, dashMiles: Double?): Double? {
+        if (dashMiles == null || appMiles <= 0) return raw
+        val ratio = dashMiles / appMiles
+        return when { ratio > 1.5 -> null; ratio > 1.03 -> raw * ratio; else -> raw }
+    }
+
+    /** User filled in (or edited) a receipt. Re-learns the calibration factor. */
+    fun completeRefuel(id: Long, litres: Double?, pricePpl: Double?, full: Boolean, dashMiles: Double? = null) {
         val all = refuels().sortedBy { it.t }
         val idx = all.indexOfFirst { it.id == id }
         if (idx < 0) return
@@ -390,10 +473,11 @@ object Db {
         val prev = all.getOrNull(idx - 1)
         // Only a full -> full interval tells us exactly how much fuel was burned.
         val rawSince = if (prev != null && prev.full && full && litres != null && litres > 0)
-            me.totalRawAt - prev.totalRawAt else null
+            rawForTank(me.totalRawAt - prev.totalRawAt, (me.totalKmAt - prev.totalKmAt) * Units.MI_PER_KM, dashMiles) else null
         db.update("refuels", ContentValues().apply {
             if (litres != null) put("litres", litres) else putNull("litres")
             if (pricePpl != null) put("price_ppl", pricePpl) else putNull("price_ppl")
+            if (dashMiles != null) put("dash_miles", dashMiles) else putNull("dash_miles")
             put("full", if (full) 1 else 0)
             if (rawSince != null && rawSince > 0.5) put("raw_since", rawSince) else putNull("raw_since")
             put("pending", 0)

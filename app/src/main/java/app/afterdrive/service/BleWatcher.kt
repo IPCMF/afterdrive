@@ -22,12 +22,13 @@ object BleWatcher {
 
     /** Returns true when the adapter is seen (or we were poked), false if scanning isn't possible. */
     @SuppressLint("MissingPermission")
-    suspend fun waitForAdvert(ctx: Context, address: String, poke: Channel<Unit>, tick: () -> Unit): Boolean {
+    suspend fun waitForAdvert(ctx: Context, address: String, poke: Channel<Unit>, eager: () -> Boolean, tick: () -> Unit): Boolean {
         val scanner = bluetoothAdapter(ctx)?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return false
         // A filter is required for scans to keep running with the screen off.
         val filters = listOf(ScanFilter.Builder().setDeviceAddress(address).build())
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
         while (true) {
+            val settings = ScanSettings.Builder()
+                .setScanMode(if (eager()) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build()
             val seen = CompletableDeferred<Unit>()
             val cb = object : ScanCallback() {
                 override fun onScanResult(type: Int, r: ScanResult) { seen.complete(Unit) }
