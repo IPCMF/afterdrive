@@ -137,4 +137,17 @@ class FillUpTest {
         assertEquals(km, Db.trips().sumOf { it.distKm }, 0.001); assertTrue(id > 0)
         assertEquals(listOf(0.0, 12.4), Db.trips().sortedBy { it.startMs }.map { Db.restVolts(it.id) })
     }
+
+    @Test fun aLegWithoutGpsShowsNoRoute() {
+        for (i in 0 until 60) { val t = now0 + i * 1000L; rec.ensureTrip(t, 13.0, 20.0); rec.add(t, 1.0, 60.0, 2000.0, 80.0, 0.001, 50.0, 0.0, 0.0, 20.0) }
+        rec.pause()
+        drive(now0 + 400_000, 120); rec.saveNow()
+        Db.addRefuel(true, now0 + 200_000)
+        assertEquals(1, TripRecorder.splitOldFillUps())
+        val t = Db.trips().sortedBy { it.startMs }
+        assertNull(t[0].preview); assertNotNull(t[1].preview)
+        // A route left over from an earlier split is cleared too.
+        Db.updateTrip(t[0].id, t[0].copy(preview = t[1].preview)); TripRecorder.recalculate(t[0].id)
+        assertNull(Db.trip(t[0].id)!!.preview)
+    }
 }

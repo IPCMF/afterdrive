@@ -183,7 +183,7 @@ class TripRecorder {
             val (best, worst) = TripStats.bestWorstMpg(s, Prefs.fuelFactor)
             t.bestMpg = best; t.worstMpg = worst
             applyScore(t, s)
-            t.preview = TripStats.preview(s) ?: t.preview
+            if (s.isNotEmpty()) t.preview = TripStats.preview(s)
             Db.updateTrip(id, t)
             return true
         }

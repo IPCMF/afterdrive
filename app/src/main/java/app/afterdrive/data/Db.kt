@@ -367,10 +367,10 @@ object Db {
         }
         val a = s.subList(0, k); val b = s.subList(k, s.size)
         val head = t.copy(endMs = cut.t, lastActiveMs = cut.t, distKm = cut.distKm + addKm, rawFuelL = cut.rawFuelL + addRaw,
-            maxCoolant = a.maxOf { it.coolant }, maxRpm = a.maxOf { it.rpm }, idleSec = idle, driveSec = drive, fuelPctEnd = -1.0)
+            maxCoolant = a.maxOf { it.coolant }, maxRpm = a.maxOf { it.rpm }, idleSec = idle, driveSec = drive, fuelPctEnd = -1.0, preview = null)
         val tail = t.copy(startMs = b.first().t, distKm = t.distKm - head.distKm, rawFuelL = t.rawFuelL - head.rawFuelL,
             maxCoolant = b.maxOf { it.coolant }, maxRpm = b.maxOf { it.rpm }, idleSec = (t.idleSec - idle).coerceAtLeast(0.0),
-            driveSec = (t.driveSec - drive).coerceAtLeast(0.0), fuelPctStart = t.fuelPctEnd)
+            driveSec = (t.driveSec - drive).coerceAtLeast(0.0), fuelPctStart = t.fuelPctEnd, preview = null)
         val w = db
         w.beginTransaction()
         try {

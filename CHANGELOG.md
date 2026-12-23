@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (23 December 2026)
+
+- Fixed a trip without GPS showing another trip's route after being split at a fill-up.
+
 ## 0.4.0 (23 December 2026)
 
 - Trips: hold **SAVE** on the trip being recorded to finish it at any time.
